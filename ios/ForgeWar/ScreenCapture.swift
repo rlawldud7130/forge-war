@@ -1,3 +1,4 @@
+#if FORGE_SYSTEM_CAPTURE
 import Foundation
 import ScreenCaptureKit
 import CoreMedia
@@ -6,6 +7,7 @@ import CoreVideo
 // The system picker, not the app, grants permission for full-display capture.
 // Delegate callbacks are serialized onto a local OCR queue; only numeric results leave it.
 final class ScreenCapture: NSObject, SCContentSharingPickerObserver, SCStreamOutput, SCStreamDelegate {
+    static let supported = true
     @MainActor private var picker: SCContentSharingPicker { .shared }
     private let queue = DispatchQueue(label: "forgewar.ocr", qos: .userInitiated)
     private let ocr = ScoreOCR()
@@ -136,3 +138,17 @@ final class ScreenCapture: NSObject, SCContentSharingPickerObserver, SCStreamOut
         }
     }
 }
+#else
+import Foundation
+
+// Build-time fallback: do not request screen capture or send data.
+final class ScreenCapture {
+    static let supported = false
+    var onReading: ((Reading?) -> Void)?
+    var onStarted: (() -> Void)?
+    var onEnded: ((String) -> Void)?
+    func update(_ config: RelayConfig) {}
+    @MainActor func present() { onEnded?("이 빌드는 수신 전용입니다.") }
+    @MainActor func stop() async {}
+}
+#endif

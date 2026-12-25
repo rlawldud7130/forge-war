@@ -36,6 +36,7 @@ final class ForgeModel: ObservableObject {
     private var modeReady = false
     private var pending: [Int: Int64] = [:]
     private var stable = StableReadings()
+    let senderSupported = ScreenCapture.supported
     private let capture = ScreenCapture()
 
     init() {
@@ -176,7 +177,7 @@ final class ForgeModel: ObservableObject {
     }
 
     func prepareSender() {
-        guard connected, clockReady, !capturing, !stopping else { return }
+        guard senderSupported, connected, clockReady, !capturing, !stopping else { return }
         captureID = UUID()
         stable.clear(); pending.removeAll(); captured = nil
         acknowledged = false; acceptedAny = false; modeReady = false

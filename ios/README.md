@@ -15,7 +15,7 @@ iOS 27 이상을 대상으로 하는 SwiftUI 네이티브 앱의 첫 개발 버�
 2. 직접 연결한 iPhone 또는 Apple Developer 팀을 선택합니다. Signing & Capabilities에서 본인 팀과 고유 Bundle Identifier를 선택합니다.
 3. 디바이스 빌드 및 Run. 서명된 TestFlight/IPA 배포는 Apple Developer 설정과 별도 승인 절차가 필요합니다.
 
-GitHub Actions의 `iPhone build (unsigned)`는 서명 없이 빌드 가능성을 검사합니다. 성공하더라도 바로 설치할 수 있는 IPA를 제공하지 않습니다.
+GitHub Actions의 `iPhone build (unsigned)`는 서명 없이 빌드 가능성을 검사합니다. iOS 27 SDK가 설치된 경우 전체 앱을 컴파일하고, SDK 26만 설치된 경우 송신 기능을 제외하고 수신·UI 공통 코드를 컴파일합니다. 수신 전용 빌드는 화면 공유 권한 없이 실행되며 송신을 시작할 수 없습니다. 전체 송신 코드는 SDK 27에서 별도로 검증해야 합니다. 성공하더라도 바로 설치할 수 있는 IPA를 제공하지 않습니다.
 
 ## 검증 필요
 

@@ -27,6 +27,17 @@ jobs:
           xcodebuild -version
           xcodebuild -showsdks
           SDK=$(xcrun --sdk iphoneos --show-sdk-version)
-          test "${SDK%%.*}" -ge 27 || { echo "iOS 27 SDK required"; exit 1; }
-      - name: Compile unsigned iPhone app
+          if [ "${SDK%%.*}" -ge 27 ]; then
+            echo "FORGE_CAPTURE=yes" >> "$GITHUB_ENV"
+          elif [ "${SDK%%.*}" -ge 26 ]; then
+            echo "FORGE_CAPTURE=no" >> "$GITHUB_ENV"
+            echo "::warning::iOS 27 SDK unavailable; compiling receiver-only preview"
+          else
+            echo "iOS 26 SDK or newer required"; exit 1
+          fi
+      - name: Compile unsigned full iPhone app
+        if: env.FORGE_CAPTURE == 'yes'
         run: xcodebuild -project ios/ForgeWar.xcodeproj -scheme ForgeWar -configuration Debug -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build-ios CODE_SIGNING_ALLOWED=NO build
+      - name: Compile unsigned receiver-only iPhone preview
+        if: env.FORGE_CAPTURE == 'no'
+        run: xcodebuild -project ios/ForgeWar.xcodeproj -scheme ForgeWar -configuration Debug -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build-ios IPHONEOS_DEPLOYMENT_TARGET=26.0 SWIFT_ACTIVE_COMPILATION_CONDITIONS=FORGE_RECEIVER_ONLY INFOPLIST_FILE=ForgeWar/Info-Receiver.plist CODE_SIGNING_ALLOWED=NO build

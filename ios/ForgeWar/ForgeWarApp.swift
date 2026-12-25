@@ -55,10 +55,10 @@ struct ContentView: View {
                 HStack {
                     Text("클랜전 점수판").font(.title2.bold())
                     Spacer()
-                    Text(model.state?.live == true ? "실시간" : "마지막 기록")
+                    Text(model.connected && model.state?.live == true ? "실시간" : "마지막 기록")
                         .font(.caption.weight(.semibold))
                         .padding(.horizontal, 10).padding(.vertical, 6)
-                        .foregroundStyle(model.state?.live == true ? allyBlue : muted)
+                        .foregroundStyle(model.connected && model.state?.live == true ? allyBlue : muted)
                         .background(surface, in: Capsule())
                 }
                 if let command = model.state?.command {
@@ -109,9 +109,13 @@ struct ContentView: View {
                         .chartForegroundStyleScale(["아군":allyBlue,"적군":enemyRed])
                         .chartLegend(.hidden)
                         .chartYAxis {
-                            AxisMarks(position:.leading) { _ in
+                            AxisMarks(position:.leading) { value in
                                 AxisGridLine(stroke: StrokeStyle(lineWidth:1)).foregroundStyle(Color.gray.opacity(0.25))
-                                AxisValueLabel().font(.caption.weight(.medium)).foregroundStyle(muted)
+                                AxisValueLabel {
+                                    if let number = value.as(Double.self) {
+                                        Text(number.formatted(.number.notation(.compactName))).font(.caption.weight(.medium)).foregroundStyle(muted)
+                                    }
+                                }
                             }
                         }
                         .chartXAxis { AxisMarks(values: .automatic(desiredCount: 3)) }
@@ -138,6 +142,10 @@ struct ContentView: View {
         ScrollView {
             VStack(alignment:.leading,spacing:16) {
                 Text("점수 송신").font(.title2.bold())
+                if !model.senderSupported {
+                    Label("수신 전용 검사 버전 · 송신에는 iOS 27 SDK가 필요합니다.", systemImage:"info.circle")
+                        .font(.subheadline.weight(.semibold)).foregroundStyle(muted).panel()
+                }
                 Text("화면 공유를 시작한 뒤 게임의 전쟁 점수 화면으로 이동하세요. 화면은 기기에서만 처리합니다.")
                     .font(.subheadline).foregroundStyle(muted)
                 HStack {
@@ -156,14 +164,14 @@ struct ContentView: View {
                 }
                 Toggle(isOn:$consent) {
                     Text("게임 화면 캡처 및 숫자 송신에 동의합니다.").font(.subheadline.weight(.medium))
-                }.tint(allyBlue).disabled(model.capturing).panel()
+                }.tint(allyBlue).disabled(!model.senderSupported || model.capturing).panel()
                 Button {
                     model.prepareSender()
                 } label: {
                     Label("화면 공유 · 송신 시작", systemImage:"record.circle")
                 }
                 .buttonStyle(PrimaryButton())
-                .disabled(!consent || !model.connected || !model.clockReady || model.capturing || model.stopping)
+                .disabled(!model.senderSupported || !consent || !model.connected || !model.clockReady || model.capturing || model.stopping)
                 Button {
                     Task { await model.stopSender(); consent = false }
                 } label: {
@@ -183,7 +191,7 @@ struct ContentView: View {
                     Text("3. 숫자가 확인되면 송신을 시작합니다.")
                     Text("4. 게임 화면을 벗어나면 송신이 중지됩니다.")
                 }.font(.subheadline).foregroundStyle(muted).panel()
-                Text("iOS 27 이상 · 시험 버전. 실제 게임 점수 인식 검증 후 사용하세요.")
+                Text(model.senderSupported ? "iOS 27 이상 · 시험 버전. 실제 게임 점수 인식 검증 후 사용하세요." : "수신 전용 · 실기기 테스트 전 검사 버전")
                     .font(.caption).foregroundStyle(muted)
             }.padding(20)
         }
