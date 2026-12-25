@@ -30,8 +30,13 @@ WORK=$(mktemp -d "$STATE/work.XXXXXX")
 trap 'rm -rf "$WORK"; rmdir "$STATE/lock"' EXIT
 
 saved() { cat "$STATE/$1" 2>/dev/null; }
-healthy() { curl -fsS -m 5 -o /dev/null "$LOCAL/healthz" && curl -fsS -m 5 -o /dev/null "$LOCAL/" && curl -fsS -m 5 -o /dev/null "$LOCAL/static/app.js"; }
 compose() { (cd "$APP" && docker compose -p forge-war -f "$FILE" "$@"); }
+# /healthz answers only inside the container, so its result is read from Docker.
+healthy() {
+  local id; id=$(compose ps -q relay 2>/dev/null)
+  [ -n "$id" ] && [ "$(docker inspect -f '{{.State.Health.Status}}' "$id" 2>/dev/null)" = healthy ] &&
+    curl -fsS -m 5 -o /dev/null "$LOCAL/" && curl -fsS -m 5 -o /dev/null "$LOCAL/static/app.js"
+}
 due() { [ "$MODE" = now ] || [ $((10#$(date +%M))) -lt "$WINDOW" ]; }
 fingerprint() { (cd "$1" && cat requirements.txt Dockerfile .dockerignore server/*.py | sha256sum | cut -c1-16); }
 

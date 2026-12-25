@@ -13,12 +13,16 @@ for a; do url=$a; done
 case $url in
   *info/refs*) printf '0000%s refs/heads/main\n003f%s refs/heads/deploy\n0000' "$(printf '0%.0s' {1..40})" "$(cat "$T/sha")" ;;
   *codeload*) mkdir -p "$T/pack/r" && rm -rf "$T/pack/r" && cp -r "$T/src" "$T/pack/r" && tar cz -C "$T/pack" r ;;
-  *healthz) [ ! -e "$T/broken" ] || ! grep -q "$(cut -c1-7 "$T/sha")" "$T/app/docker-compose.yaml" ;;
+  *healthz) exit 22 ;; # the real server refuses /healthz from outside the container
   *) exit 0 ;;
 esac
 C
 cat >"$T/bin/docker" <<'C'
 #!/bin/bash
+case "$*" in
+  *" ps -q relay") echo cid; exit ;;
+  "inspect "*) if [ -e "$T/broken" ] && grep -q "$(cut -c1-7 "$T/sha")" "$T/app/docker-compose.yaml"; then echo unhealthy; else echo healthy; fi; exit ;;
+esac
 echo "$*" >>"$T/docker.log"
 case "$*" in *" build "*) [ ! -e "$T/nobuild" ] ;; *) exit 0 ;; esac
 C
