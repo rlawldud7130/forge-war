@@ -2,7 +2,7 @@
 # Runs on the NAS every minute as a DSM scheduled task. See docs/자동배포.md.
 #
 #   web/ changed       -> copied at once, the board keeps running
-#   server/ changed    -> rebuilt at 05:00, or at once with the argument "now"
+#   server/ changed    -> rebuilt at the top of the hour, or at once with the argument "now"
 #   new version broken -> previous version is restored and that commit is skipped
 #
 # Only the web and server files are taken from GitHub. The Compose file (volumes, permissions) and
@@ -13,7 +13,7 @@ export PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:$PATH TZ=Asia/Seoul
 REPO=${REPO:-rlawldud7130/forge-war}
 APP=${APP:-/volume1/docker/forge-war}
 STATE=${STATE:-/usr/local/forge-war-autodeploy}
-HOUR=${HOUR:-05}
+WINDOW=${WINDOW:-5} # server changes start within these first minutes of each hour
 LOCAL=${LOCAL:-http://127.0.0.1:18765}
 WAIT=${WAIT:-90}
 MODE=${1:-auto}
@@ -32,6 +32,7 @@ trap 'rm -rf "$WORK"; rmdir "$STATE/lock"' EXIT
 saved() { cat "$STATE/$1" 2>/dev/null; }
 healthy() { curl -fsS -m 5 -o /dev/null "$LOCAL/healthz" && curl -fsS -m 5 -o /dev/null "$LOCAL/" && curl -fsS -m 5 -o /dev/null "$LOCAL/static/app.js"; }
 compose() { (cd "$APP" && docker compose -p forge-war -f "$FILE" "$@"); }
+due() { [ "$MODE" = now ] || [ $((10#$(date +%M))) -lt "$WINDOW" ]; }
 fingerprint() { (cd "$1" && cat requirements.txt Dockerfile .dockerignore server/*.py | sha256sum | cut -c1-16); }
 
 # Replaces files one by one inside the same folder, because the running container has it mounted.
@@ -59,8 +60,8 @@ SHA=$(curl -fsS -m 20 "https://github.com/$REPO.git/info/refs?service=git-upload
 [[ $SHA =~ ^[0-9a-f]{40}$ ]] || exit 0
 [ "$SHA" = "$(saved done)" ] && exit 0
 [ "$SHA" = "$(saved failed)" ] && [ "$MODE" != now ] && exit 0
-# A server change already known to wait for the morning needs no new download.
-[ "$SHA" = "$(saved waiting)" ] && [ "$MODE" != now ] && [ "$(date +%H)" != "$HOUR" ] && exit 0
+# A server change already known to wait for the next hour needs no new download.
+[ "$SHA" = "$(saved waiting)" ] && ! due && exit 0
 
 NEW=$WORK/new; mkdir "$NEW"
 curl -fsSL -m 120 "https://codeload.github.com/$REPO/tar.gz/$SHA" | tar xz --no-same-owner --strip-components=1 -C "$NEW" ||
@@ -82,8 +83,8 @@ if [ "$(fingerprint "$NEW")" = "$(saved server)" ]; then
   exit 0
 fi
 
-if [ "$MODE" != now ] && [ "$(date +%H)" != "$HOUR" ]; then
-  echo "$SHA" >"$STATE/waiting"; log "서버 변경은 $HOUR시에 적용합니다 ${SHA:0:7}"; exit 0
+if ! due; then
+  echo "$SHA" >"$STATE/waiting"; log "서버 변경은 다음 정각에 적용합니다 ${SHA:0:7}"; exit 0
 fi
 
 log "서버 적용 시작 ${SHA:0:7}"
