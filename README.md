@@ -92,6 +92,7 @@ Android Studio와 Android SDK 36이 필요합니다.
 - [점수와 명단 인식](docs/OCR.md) — 인식 방법과 한계
 - [통신 규격](PROTOCOL.md) — 앱과 서버가 주고받는 메시지
 - [배포와 운영](docs/운영.md) — Synology NAS 배포
+- [자동 배포](docs/자동배포.md) — `main`에 올린 변경이 점수판에 적용되는 과정
 - [검증 기록](docs/검증.md) — 버전별로 확인한 것과 확인하지 못한 것
 
 ## 알아둘 점

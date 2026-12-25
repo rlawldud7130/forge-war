@@ -1,0 +1,27 @@
+# Tests every change on main. Only a passing commit reaches the `deploy` branch, which the NAS follows.
+name: 시험 후 배포
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+concurrency:
+  group: deploy
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -q -r requirements-test.txt
+      # The WebSocket test client sometimes raises CancelledError while closing, so failures are retried.
+      - run: python -m pytest -q || python -m pytest -q --lf || python -m pytest -q --lf
+      - run: python -m server.check
+      - run: for f in web/*.js; do node --check "$f"; done
+      - run: bash tests/autodeploy.sh
+      - run: git push origin HEAD:refs/heads/deploy
