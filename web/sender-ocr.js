@@ -11,22 +11,44 @@
     return power < .001 ? null : centered.map(n => n / power);
   };
   const shapes = rawShapes.map(s => normalize(Array.from(s, c => parseInt(c, 36))));
+  // Scan for the strong blue/red score-bar colors rather than fixed phone coordinates.
+  // The PC window may include a title bar, emulator toolbar or letterboxing.
   function scoreBand(image) {
-    const { width: w, height: h, data } = image;
-    let start = -1;
-    for (let y = Math.floor(h*.04); y <= Math.floor(h*.40); y++) {
-      const a = (y*w+Math.floor(w*.182))*4, b = (y*w+Math.floor(w*.825))*4;
-      const bar = data[a+2] >= 45 && data[a]*3 <= data[a+2] &&
-        data[b] >= 55 && data[b+1]*100 <= data[b]*36;
-      if (bar && start < 0) start = y;
-      if (!bar && start >= 0) {
-        const size = y-start;
-        if (size >= Math.floor(w*.045) && size <= Math.floor(w*.085))
-          return [(start+size*.08)/h,size*.84/h];
-        start=-1;
+    const { width:w,height:h,data }=image;
+    const rows=[];
+    for(let y=Math.floor(h*.04);y<Math.floor(h*.45);y++){
+      let blue=0,red=0,firstBlue=w,lastBlue=-1,firstRed=w,lastRed=-1,blueRun=0,redRun=0;
+      for(let x=Math.floor(w*.04);x<Math.ceil(w*.98);x++){
+        const i=(y*w+x)*4,r=data[i],g=data[i+1],b=data[i+2];
+        if(b>=45&&b-r>=Math.max(28,b*.48)&&b-g>=Math.max(12,b*.15)){
+          blue++;blueRun++;redRun=0;if(blueRun>=3){firstBlue=Math.min(firstBlue,x-blueRun+1);lastBlue=x;}
+        }else if(r>=55&&r-g>=Math.max(30,r*.53)&&r-b>=Math.max(22,r*.46)){
+          red++;redRun++;blueRun=0;if(redRun>=3){firstRed=Math.min(firstRed,x-redRun+1);lastRed=x;}
+        }else{blueRun=0;redRun=0;}
+      }
+      const span=lastRed-firstBlue+1;
+      if(blue>=w*.025&&red>=w*.025&&blue+red>=w*.20&&span>=w*.38&&lastBlue<firstRed+w*.06)
+        rows.push({y,firstBlue,lastRed,weight:blue+red});
+    }
+    let best=null;
+    for(let i=0;i<rows.length;){
+      const first=i++;while(i<rows.length&&rows[i].y-rows[i-1].y<=2)i++;
+      const group=rows.slice(first,i),start=group[0].y,size=group.at(-1).y-start+1;
+      const score=group.reduce((sum,r)=>sum+r.weight,0);
+      if(size<Math.max(5,w*.025)||size>w*.11||group.length<size*.7)continue;
+      if(!best||score>best.score){
+        const median=values=>values.sort((a,b)=>a-b)[Math.floor(values.length/2)];
+        best={start,size,x0:median(group.map(r=>r.firstBlue)),x1:median(group.map(r=>r.lastRed)),score};
       }
     }
-    return null;
+    if(!best)return null;
+    const {start,size,x0,x1}=best,span=x1-x0+1;
+    return [(start+size*.08)/h,size*.84/h,x0/w,span/w];
+  }
+  function scoreRegions(image,band){
+    if(!band)return null;
+    const [y,h,x,w]=band;
+    return [[x+w*.015,y,w*.46,h],[x+w*.525,y,w*.46,h]];
   }
   function matchShape(gray, w, x0, x1, top, bottom, invert) {
     const width = x1-x0, height = bottom-top+1, cells = [];
@@ -69,6 +91,108 @@
       }
     }
     return false;
+  }
+  // Additional low-resolution exemplars: digit-only intensity measurements from
+  // a small PC capture, used only for local recognition, never rendered as artwork.
+  const smallSamples = [[9, "0rts0kv2uekx0vo0rwvn004wc0lpj0"], [2, "htt7000qw000xs00tw00ks000onlp0"], [7, "tuus013nq000x900iw0q0si0c0n000"], [4, "03wm00xtr0vmjs0ycos4mnrvc00am0"], [4, "00vv00yvx0vv7z0xflw5oquxf009r0"], [0, "0mwxl8x5bzhw00ylu00x7v23v0epoc"], [3, "0pvxp090cxh0ruqh0dpt0b07v0hpph"], [4, "00wr00xpv0or9t0vhgudsssun004r0"], [0, "0uvu0so0tdw90enw90dorn0rf0ptr0"], [0, "0cvws0wi0v0w00r3x00r0yc0w09urk"], [8, "00xyy98x0nl0wnxm6wiu9lw0h00qss"], [6, "0syx0kx000vsuu0yp4wmsq0sk0ptr1"], [8, "0vyx76x0qw0xnxf0zdup8w0qx0rtue"], [9, "0bxve0xhcv0wldx0dxsu000kt0grr3"]];
+  function resample(values,w,h,tw,th){
+    const result=[];
+    for(let yy=0;yy<th;yy++)for(let xx=0;xx<tw;xx++){
+      const a=xx*w/tw,b=(xx+1)*w/tw,c=yy*h/th,d=(yy+1)*h/th;
+      let value=0;
+      for(let y=Math.floor(c);y<Math.ceil(d);y++)for(let x=Math.floor(a);x<Math.ceil(b);x++){
+        if(x<0||x>=w||y<0||y>=h)continue;
+        const area=Math.max(0,Math.min(b,x+1)-Math.max(a,x))*Math.max(0,Math.min(d,y+1)-Math.max(c,y));
+        value+=area*values[y*w+x];
+      }
+      result.push(value/((b-a)*(d-c)));
+    }
+    return result;
+  }
+  // The first glyph of a tightly packed cluster can occupy six source pixels.
+  const wideSmallSamples = [[8,6,"00xyyb98x0nrl0wnxim6wiun9lw0hw00qssf"]];
+  const smallModels=smallSamples.map(([digit,bits])=>[digit,normalize(Array.from(bits,c=>parseInt(c,36)))]);
+  for(const [d,w,bits] of wideSmallSamples)smallModels.push([d,normalize(resample(Array.from(bits,c=>parseInt(c,36)),w,6,5,6))]);
+  for(let d=0;d<10;d++){
+    const raw=Array.from(rawShapes[d],c=>parseInt(c,36));
+    smallModels.push([d,normalize(resample(raw,10,14,5,6))]);
+  }
+  function readSmallNumber(image,rect){
+    const {width:iw,height:ih,data}=image;
+    const x0=Math.max(0,Math.floor(rect[0]*iw)),x1=Math.min(iw,Math.ceil((rect[0]+rect[2])*iw));
+    const y0=Math.max(0,Math.floor(rect[1]*ih)),y1=Math.min(ih,Math.ceil((rect[1]+rect[3])*ih));
+    const w=x1-x0,h=y1-y0;
+    if(w<8||h<6||h>27||w*h>16000)return null;
+    const pixels=new Float32Array(w*h),rows=new Array(h).fill(0);
+    for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+      const i=((y+y0)*iw+x+x0)*4;
+      const v=Math.min(data[i],data[i+1],data[i+2]);
+      pixels[y*w+x]=Math.max(0,(v-90)/165);
+      if(v>=183)rows[y]++;
+    }
+    // Digits occupy a common baseline. The punctuation descenders are lower.
+    const peak=Math.max(...rows);if(peak<3)return null;
+    let top=rows.findIndex(n=>n>=Math.max(2,peak*.22)),bottom=rows.findLastIndex(n=>n>=Math.max(2,peak*.22));
+    const dh=bottom-top+1;
+    if(dh<5||dh>16)return null;
+    let lo=w,hi=-1;
+    for(let x=0;x<w;x++)for(let y=top;y<=bottom;y++)if(pixels[y*w+x]>.53){lo=Math.min(lo,x);hi=Math.max(hi,x);}
+    if(hi<lo)return null;
+    // Evaluate every plausible formatted integer. Digits use variable widths;
+    // commas must have ink in the bottom half, and no tall glyph.
+    const minD=Math.max(2,Math.floor(dh*.61)),maxD=Math.ceil(dh*1.02);
+    const minC=Math.max(1,Math.floor(dh*.25)),maxC=Math.ceil(dh*.53);
+    const memo=new Map();
+    function glyph(x,width){
+      const key=x+':'+width;if(memo.has(key))return memo.get(key);
+      if(x<0||x+width>w)return [];
+      const a=[];for(let y=top;y<=bottom;y++)for(let xx=x;xx<x+width;xx++)a.push(pixels[y*w+xx]);
+      const v=normalize(resample(a,width,dh,5,6));if(!v)return [];
+      const rank=Array(10).fill(-1);
+      for(const [digit,model] of smallModels){const c=model.reduce((sum,n,i)=>sum+n*v[i],0);rank[digit]=Math.max(c,rank[digit]);}
+      const out=rank.map((c,d)=>({c,d})).sort((a,b)=>b.c-a.c).slice(0,2);
+      memo.set(key,out);return out;
+    }
+    function comma(x,width){
+      if(x<0||x+width>w)return -1;
+      let upper=0,lower=0;
+      for(let y=top;y<=Math.min(h-1,bottom+Math.ceil(dh*.3));y++)for(let xx=x;xx<x+width;xx++){
+        const v=pixels[y*w+xx];if(y<top+dh*.58)upper+=v;else lower+=v;
+      }
+      return lower>=.20&&upper<Math.max(.38,lower*.45)? .95-Math.min(.23,upper*.15): -1;
+    }
+    const results=[];
+    for(let n=1;n<=10;n++){
+      const count=Math.floor((n-1)/3),span=hi-lo+1;
+      if(span+3<n*minD+count*minC||span-2>n*maxD+count*maxC)continue;
+      const pattern=[];for(let i=0;i<n;i++){if(i&&(n-i)%3===0)pattern.push('c');pattern.push('d');}
+      let states=[];
+      for(let x=Math.max(0,lo-1);x<=lo;x++)states.push({x,value:'',sum:0,min:1});
+      for(const kind of pattern){
+        const next=new Map();
+        for(const st of states)for(let width=kind==='d'?minD:minC;width<=(kind==='d'?maxD:maxC);width++){
+          if(st.x+width>Math.min(w,hi+3))continue;
+          const matches=kind==='d'?glyph(st.x,width):[{c:comma(st.x,width),d:''}];
+          for(const {c,d} of matches){
+            if(c<.60||(!st.value&&d===0&&n>1))continue;
+            const penalty=kind==='d'?Math.abs(width-dh*.86)*.018:Math.abs(width-dh*.45)*.015;
+            const a={x:st.x+width,value:st.value+d,sum:st.sum+c-penalty,min:Math.min(st.min,c)};
+            const list=next.get(a.x)||[];
+            list.push(a);list.sort((u,v)=>v.sum-u.sum);
+            // Keep a few different candidates so ambiguity is not hidden.
+            next.set(a.x,list.filter((u,i)=>list.findIndex(v=>v.value===u.value)===i).slice(0,5));
+          }
+        }
+        states=[...next.values()].flat();
+      }
+      for(const st of states)if(Math.abs(st.x-(hi+1))<=2&&st.value.length===n){
+        results.push({...st,quality:(st.sum-Math.abs(st.x-hi-1)*.04)/pattern.length});
+      }
+    }
+    results.sort((a,b)=>b.quality-a.quality);
+    const best=results[0],second=results.find(r=>r.value!==best?.value);
+    if(!best||best.quality<.82||best.min<.78||second&&best.quality-second.quality<.016)return null;
+    return {value:Number(best.value),confidence:Math.min(.99,.8+(best.quality-.8)*.8)};
   }
   function readNumber(image,rect,config={}){
     const {width:iw,height:ih,data}=image;
@@ -147,12 +271,54 @@
     }
     return {value:Number(result),confidence:confidence/digits.length};
   }
-  function recognize(image,regions,config){
-    const L=readNumber(image,regions[0],config),R=readNumber(image,regions[1],config);
-    if(!L||!R)return null;
-    const confidence=Math.min(L.confidence,R.confidence);
-    if(confidence<Math.max(.8,config.confidence||.8))return null;
-    return {left:L.value,right:R.value,confidence};
+  function cropResize(image,rect,w,dx,dy){
+    const sw=rect[2]*image.width,sh=rect[3]*image.height,h=Math.round(sh*w/sw);
+    if(h<6||h>27)return null;
+    const data=new Uint8ClampedArray(w*h*4);
+    function pixel(x,y,c){
+      return image.data[(clamp(y,0,image.height-1)*image.width+clamp(x,0,image.width-1))*4+c];
+    }
+    for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+      const fx=(x+.5+dx)*sw/w+rect[0]*image.width-.5,fy=(y+.5+dy)*sh/h+rect[1]*image.height-.5;
+      const a=Math.floor(fx),b=Math.floor(fy),tx=fx-a,ty=fy-b;
+      for(let c=0;c<4;c++)data[(y*w+x)*4+c]=pixel(a,b,c)*(1-tx)*(1-ty)+pixel(a+1,b,c)*tx*(1-ty)+pixel(a,b+1,c)*(1-tx)*ty+pixel(a+1,b+1,c)*tx*ty;
+    }
+    return {width:w,height:h,data};
+  }
+  function readScore(image,rect,config){
+    if(!rect)return null;
+    // Preserve the original high-resolution template path. For tiny UI text use
+    // the low-resolution recognizer; nonmatching values must remain rejected.
+    const h=rect[3]*image.height,w=rect[2]*image.width;
+    const normal=readNumber(image,rect,config);
+    if(config.invert===false)return normal;
+    const small=readSmallNumber(image,rect);
+    if(normal&&small&&normal.value!==small.value)return null;
+    if(normal&&h>=22)return normal;
+    if(small&&small.confidence>=.93)return small;
+    if(w<=106||h/w<.075||h/w>.24)return small||normal;
+    const hits=small?[small]:[];
+    // Normalize the width of an automatic score region and account for fractional
+    // pixel alignment across Windows display scaling. Contradictory reads fail closed.
+    for(const dx of [-.35,0,.35])for(const dy of [-.35,0,.35]){
+      const crop=cropResize(image,rect,102,dx,dy);
+      const hit=crop&&readSmallNumber(crop,[0,0,1,1]);
+      if(hit)hits.push(hit);
+    }
+    if(normal)hits.push(normal);
+    if(!hits.length||hits.some(hit=>hit.value!==hits[0].value))return null;
+    return hits.reduce((best,hit)=>hit.confidence>best.confidence?hit:best,hits[0]);
+  }
+  function inspect(image,regions,config={}){
+    if(!regions||regions.length!==2)return {left:null,right:null,confidence:0,result:null};
+    const L=readScore(image,regions[0],config),R=readScore(image,regions[1],config);
+    const confidence=L&&R?Math.min(L.confidence,R.confidence):0;
+    const result=L&&R&&confidence>=Math.max(.8,config.confidence||.8)?
+      {left:L.value,right:R.value,confidence}:null;
+    return {left:L,right:R,confidence,result};
+  }
+  function recognize(image,regions,config={}){
+    return inspect(image,regions,config).result;
   }
   // Validate an initial reading before the user can arm. Match Android's extra jump confirmation.
   class Stabilizer {
@@ -167,6 +333,6 @@
       this.last=value;return value;
     }
   }
-  const api={scoreBand,readNumber,recognize,Stabilizer};
+  const api={scoreBand,scoreRegions,readNumber,readSmallNumber,inspect,recognize,Stabilizer};
   if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.ForgeSenderOCR=api;
 })(typeof window!=='undefined'?window:globalThis);

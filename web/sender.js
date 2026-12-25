@@ -9,7 +9,6 @@
   let retry=0,pinger=0,frameTimer=0,regions=[null,null],manual=[false,false],selection=-1,drag=null;
   let config={},pending=new Map(),hadReport=false, lastPair='',session=0, lastAckSeq=0;
   const supports=Boolean(navigator.mediaDevices?.getDisplayMedia && window.isSecureContext);
-  const defaultRects=()=>[config.left||[.194,.143,.235,.022],config.right||[.583,.143,.231,.022]];
   const now=()=>performance.now();
   function label(id,text,state=''){const e=$(id);e.textContent=text;e.dataset.state=state;}
   function send(m){if(ws?.readyState!==1||ws.bufferedAmount>4096)return false;try{ws.send(JSON.stringify(m));return true;}catch{return false;}}
@@ -153,25 +152,35 @@
     if(source.width!==w||source.height!==h){
       if(armed)disarm('게임 창 크기가 변경되어 송신을 중지했습니다.');
       source.width=canvas.width=w;source.height=canvas.height=h;resetAreas();
-      $('size').textContent=w+' × '+h;
     }
+    $('size').textContent=w+' × '+h;
     try{
       const captured=Date.now(), cs=now();readCtx.drawImage(video,0,0,w,h);
       const image=readCtx.getImageData(0,0,w,h), captureMs=Math.round(now()-cs),os=now();
-      const band=OCR.scoreBand(image),defaults=defaultRects();
+      const band=OCR.scoreBand(image),autoRegions=OCR.scoreRegions(image,band);
       for(let i=0;i<2;i++){
         if(!manual[i]){
           // Only automatic detection on a matching game score bar. No unguarded fallback.
-          regions[i]=band?[defaults[i][0],band[0],defaults[i][2],band[1]]:null;
+          regions[i]=autoRegions?.[i]||null;
         }
       }
       draw(image);
-      const read=selection===-1&&regions.every(Boolean)?OCR.recognize(image,regions,config):null;
+      const detail=selection===-1&&regions.every(Boolean)?OCR.inspect(image,regions,config):null;
+      const read=detail?.result||null;
       const accepted=stable.feed(read,config);
       if(!read){
         if(armed)disarm('점수 화면을 잃어 송신을 중지했습니다. 다시 확인하세요.','warn');
         if(preview)invalidatePreview();
-        label('ocr','숫자 인식 대기','warn');buttons();return;
+        if(selection!==-1){label('ocr','영역 지정 중','warn');}
+        else if(!regions.every(Boolean)){
+          label('ocr','점수 막대 미탐지','warn');
+          if(!armed)hint('점수 막대를 찾지 못했습니다. 전쟁 점수 화면을 확인하거나 아군·적군 영역을 직접 지정하세요.','warn');
+        }else{
+          const missing=!detail?.left&&!detail?.right?'양쪽':!detail?.left?'아군':!detail?.right?'적군':'점수';
+          label('ocr',missing+' 인식 실패','warn');
+          if(!armed)hint(missing+' 숫자가 선명하지 않거나 신뢰도가 낮습니다. 게임 창을 크게 한 뒤 다시 시도하세요.','warn');
+        }
+        buttons();return;
       }
       if(!accepted){
         // Do not transmit unconfirmed jumps. Previously acknowledged score is no longer current.
@@ -184,7 +193,7 @@
       preview=accepted;
       $('leftScore').textContent=accepted.left.toLocaleString('en-US');$('rightScore').textContent=accepted.right.toLocaleString('en-US');
       $('confidence').textContent=Math.round(accepted.confidence*100)+'%';
-      label('ocr','인식 완료','good');buttons();
+      label('ocr','인식 완료','good');if(!armed)hint('게임 화면과 인식 점수가 같으면 아래 확인란을 체크하세요.','good');buttons();
       if(!armed||!connected||!clockReady)return;
       if(!lastAck||t-lastAck>1000)hint('서버 수신 확인 중','warn');
       if(pair!==lastPair||t-lastSent>=Math.min(250,config.unchangedHeartbeatMs||200)){
@@ -196,9 +205,9 @@
           for(const [key,time] of pending)if(t-time>2000)pending.delete(key);
         }else disarm('서버 전송이 지연되어 중지했습니다.','bad');
       }
-    }catch{
+    }catch(error){
       if(armed)disarm('화면 처리 오류로 송신을 중지했습니다.','bad');
-      invalidatePreview();
+      invalidatePreview();label('ocr','화면 처리 오류','bad');hint('화면을 처리하지 못했습니다. 공유를 종료하고 게임 창을 다시 선택하세요.','bad');console.warn('Forge War PC capture processing:',error?.name||'error');
     }
   }
   function point(e){
