@@ -17,33 +17,17 @@ final class ScoreOCR {
         return n
     }
 
-    private func scoreBand(_ buffer: CVPixelBuffer) -> (Double, Double)? {
-        guard CVPixelBufferGetPixelFormatType(buffer) == kCVPixelFormatType_32BGRA else { return nil }
-        CVPixelBufferLockBaseAddress(buffer, .readOnly)
+    private func scoreBand(_ buffer: CVPixelBuffer) -> ScoreBand? {
+        guard CVPixelBufferGetPixelFormatType(buffer) == kCVPixelFormatType_32BGRA,
+              CVPixelBufferLockBaseAddress(buffer, .readOnly) == kCVReturnSuccess else { return nil }
         defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
         guard let base = CVPixelBufferGetBaseAddress(buffer) else { return nil }
         let w = CVPixelBufferGetWidth(buffer), h = CVPixelBufferGetHeight(buffer)
-        guard w >= 100, h > w else { return nil } // portrait game captures only
         let bytes = base.assumingMemoryBound(to: UInt8.self), stride = CVPixelBufferGetBytesPerRow(buffer)
-        let lx = Int(Double(w) * 0.182), rx = Int(Double(w) * 0.825)
-        var start: Int?
-        for y in Int(Double(h) * 0.04)...Int(Double(h) * 0.40) {
-            let l = y * stride + lx * 4, r = y * stride + rx * 4
-            let blue = Int(bytes[l]), redLeft = Int(bytes[l + 2]),
-                red = Int(bytes[r + 2]), green = Int(bytes[r + 1])
-            let matches = blue >= 45 && redLeft * 3 <= blue && red >= 55 && green * 100 <= red * 36
-            if matches {
-                if start == nil { start = y }
-            } else if let first = start {
-                let size = y - first
-                if size >= Int(Double(w) * 0.045) && size <= Int(Double(w) * 0.085) {
-                    return ((Double(first) + Double(size) * 0.08) / Double(h),
-                            Double(size) * 0.84 / Double(h))
-                }
-                start = nil
-            }
+        return ScoreBandDetector.detect(width:w,height:h) { x,y in
+            let i = y*stride+x*4
+            return (Int(bytes[i+2]),Int(bytes[i+1]),Int(bytes[i]))
         }
-        return nil
     }
 
     func read(buffer: CVPixelBuffer, config: RelayConfig) -> Reading? {
@@ -55,24 +39,33 @@ final class ScoreOCR {
                   region[0] + region[2] <= 1 else { return nil }
             // Screen ROI is top-left origin. Core Image coordinates are bottom-left.
             let crop = CGRect(x: CGFloat(region[0]) * size.width,
-                              y: CGFloat(1 - band.0 - band.1) * size.height,
+                              y: CGFloat(1 - region[1] - region[3]) * size.height,
                               width: CGFloat(region[2]) * size.width,
-                              height: CGFloat(band.1) * size.height).integral
+                              height: CGFloat(region[3]) * size.height).integral
             guard crop.width >= 8, crop.height >= 8, size.contains(crop) else { return nil }
-            let scaled = image.cropped(to: crop).transformed(by: CGAffineTransform(scaleX: 2, y: 2))
+            let scale = max(2, min(4, 65 / crop.height))
+            let scaled = image.cropped(to: crop).transformed(by: CGAffineTransform(scaleX: scale, y: scale))
             guard let cg = context.createCGImage(scaled, from: scaled.extent) else { return nil }
-            let request = VNRecognizeTextRequest()
-            request.recognitionLevel = .fast
-            request.usesLanguageCorrection = false
-            request.recognitionLanguages = ["en-US"]
-            do { try VNImageRequestHandler(cgImage: cg, options: [:]).perform([request]) }
-            catch { return nil }
-            let values = request.results ?? []
-            guard values.count == 1, let top = values.first?.topCandidates(1).first,
-                  let n = Self.strictNumber(top.string) else { return nil }
-            return (n, Double(top.confidence))
+            func readText(_ level: VNRequestTextRecognitionLevel) -> (Int64, Double)? {
+                let request = VNRecognizeTextRequest()
+                request.recognitionLevel = level
+                request.usesLanguageCorrection = false
+                request.recognitionLanguages = ["en-US"]
+                do { try VNImageRequestHandler(cgImage: cg, options: [:]).perform([request]) }
+                catch { return nil }
+                let values = request.results ?? []
+                guard values.count == 1, let top = values.first?.topCandidates(1).first,
+                      let n = Self.strictNumber(top.string) else { return nil }
+                return (n, Double(top.confidence))
+            }
+            let fast = readText(.fast)
+            if let fast, fast.1 >= max(0.8,config.confidence) { return fast }
+            let accurate = readText(.accurate)
+            // Two contradictory OCR results are not safe to transmit.
+            if let fast, let accurate, fast.0 != accurate.0 { return nil }
+            return accurate
         }
-        guard let l = number(config.left), let r = number(config.right) else { return nil }
+        guard let l = number(band.left), let r = number(band.right) else { return nil }
         let confidence = min(l.1, r.1)
         guard confidence >= max(0.8, config.confidence) else { return nil }
         return Reading(left: l.0, right: r.0, confidence: confidence, capturedAt: start,

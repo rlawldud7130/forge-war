@@ -35,9 +35,23 @@ jobs:
           else
             echo "iOS 26 SDK or newer required"; exit 1
           fi
+      - name: Test native score detection and stable readings
+        run: |
+          swiftc ios/ForgeWar/Models.swift ios/tests/main.swift -o /tmp/forgewar-model-tests
+          /tmp/forgewar-model-tests
       - name: Compile unsigned full iPhone app
         if: env.FORGE_CAPTURE == 'yes'
         run: xcodebuild -project ios/ForgeWar.xcodeproj -scheme ForgeWar -configuration Debug -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build-ios CODE_SIGNING_ALLOWED=NO build
       - name: Compile unsigned receiver-only iPhone preview
         if: env.FORGE_CAPTURE == 'no'
         run: xcodebuild -project ios/ForgeWar.xcodeproj -scheme ForgeWar -configuration Debug -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build-ios IPHONEOS_DEPLOYMENT_TARGET=26.0 SWIFT_ACTIVE_COMPILATION_CONDITIONS=FORGE_RECEIVER_ONLY INFOPLIST_FILE=ForgeWar/Info-Receiver.plist CODE_SIGNING_ALLOWED=NO build
+      - name: Package unsigned build for development verification
+        run: |
+          mkdir -p ios-output
+          ditto -c -k --keepParent build-ios/Build/Products/Debug-iphoneos/ForgeWar.app ios-output/ForgeWar-unsigned.zip
+          printf 'FORGE_CAPTURE=%s\nUnsigned development build. Requires Apple signing to install.\n' "$FORGE_CAPTURE" > ios-output/BUILD-INFO.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ForgeWar-iPhone-unsigned
+          path: ios-output/
+          retention-days: 14

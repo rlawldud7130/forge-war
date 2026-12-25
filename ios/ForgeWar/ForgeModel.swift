@@ -31,6 +31,7 @@ final class ForgeModel: ObservableObject {
     private var lastAck: Int64 = 0
     private var lastAckSeq = 0
     private var lastGoodFrame: Int64 = 0
+    private var captureStartedAt: Int64 = 0
     private var acceptedAny = false
     private var sending = false
     private var modeReady = false
@@ -194,7 +195,7 @@ final class ForgeModel: ObservableObject {
         do {
             try await write(["type":"mode","tx":true,"rx":true], to:ws)
             guard id == captureID, capturing else { return }
-            modeReady = true; senderStatus = "게임의 전쟁 점수 화면을 열어 주세요."
+            modeReady = true; captureStartedAt = epochMilliseconds(); senderStatus = "게임의 전쟁 점수 화면을 열어 주세요."
             watchdogTask?.cancel()
             watchdogTask = Task { [weak self] in
                 guard let self else { return }
@@ -202,6 +203,9 @@ final class ForgeModel: ObservableObject {
                     try? await Task.sleep(for: .milliseconds(250))
                     if Task.isCancelled || !self.capturing || self.captureID != id { return }
                     let now = epochMilliseconds()
+                    if !self.acceptedAny && now-self.captureStartedAt > 25_000 {
+                        await self.stopSender("점수 화면을 확인하지 못해 송신을 중지했습니다."); return
+                    }
                     if self.acceptedAny && now-self.lastGoodFrame > 1200 {
                         await self.stopSender("점수 화면을 잃어 송신을 중지했습니다."); return
                     }
