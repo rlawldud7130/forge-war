@@ -31,12 +31,16 @@ class BridgeService : Service() {
         const val START="kr.forgewar.START"
         const val MODE="kr.forgewar.MODE"
         const val RENEW="kr.forgewar.RENEW"
+        const val BOARD_OFF="kr.forgewar.BOARD_OFF"
         const val CHANNEL="forge-war"
         const val NOTIFY=401
         // A projection grant belongs to the running service, never to a saved Activity.
         @Volatile var tx=false
             private set
         @Volatile var rx=false
+            private set
+        /** The lock screen board. It receives scores without needing the overlay window. */
+        @Volatile var board=false
             private set
     }
     private val prefs by lazy { getSharedPreferences("forge", MODE_PRIVATE) }
@@ -158,6 +162,11 @@ class BridgeService : Service() {
             captureHandler.postDelayed(this,(1000L/fps-(SystemClock.elapsedRealtime()-begin)).coerceAtLeast(4))
         }
     }
+    private var shownBoard:ScoreNotification.Board?=null
+    private var shownAt=0L
+    private var boardQueued=false
+    private var wakeLock:PowerManager.WakeLock?=null
+    private var alertedOrder=""
     private val pingLoop=object:Runnable {
         override fun run() {
             if(connected) {
@@ -173,8 +182,7 @@ class BridgeService : Service() {
         handler.post(colorTick)
         createChannel()
         overlay=getSystemService(WINDOW_SERVICE) as WindowManager
-        if(Build.VERSION.SDK_INT>=29) startForeground(NOTIFY,notification(),ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
-        else startForeground(NOTIFY,notification())
+        foreground(false)
     }
 
     override fun onStartCommand(intent:Intent?,flags:Int,startId:Int):Int {
@@ -184,8 +192,13 @@ class BridgeService : Service() {
         }
         if(intent.action==MODE) {
             rx=intent.getBooleanExtra("rx",rx)
-            if(connected) socket?.send(JSONObject().put("type","mode").put("tx",tx).put("rx",rx).toString())
+            setBoard(intent.getBooleanExtra("board",board))
+            sendMode()
             showOverlay()
+        } else if(intent.action==BOARD_OFF) {
+            setBoard(false)
+            sendMode()
+            if(!tx && !rx) stopSelf()
         } else if(intent.action==RENEW) {
             // The stored session changed, for example after an officer code was accepted.
             val old=socket
@@ -194,16 +207,17 @@ class BridgeService : Service() {
             lastAck=0
             old?.close(1000,"renew")
             connect()
-            if(!tx && !rx) stopSelf()
+            if(!tx && !rx && !board) stopSelf()
         } else if(intent.action==START) {
             val newTx=intent.hasExtra("projectionData")
             if(tx && !newTx) stopCapture()
             tx=newTx
             rx=intent.getBooleanExtra("rx",true)
+            setBoard(intent.getBooleanExtra("board",board))
             connect()
             if(tx) beginProjection(intent) else showOverlay()
-            if(!tx && !rx) stopSelf()
-            if(connected) socket?.send(JSONObject().put("type","mode").put("tx",tx).put("rx",rx).toString())
+            if(!tx && !rx && !board) stopSelf()
+            sendMode()
         }
         prefs.edit().putBoolean("tx",tx).putBoolean("rx",rx).apply()
         return START_NOT_STICKY
@@ -216,10 +230,76 @@ class BridgeService : Service() {
         }
     }
 
-    private fun notification():Notification = Notification.Builder(this,CHANNEL)
+    private fun sendMode() {
+        if(connected) socket?.send(JSONObject().put("type","mode").put("tx",tx).put("rx",rx || board).toString())
+    }
+
+    private fun foreground(capturing:Boolean) {
+        val type=when {
+            capturing -> ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+            // A live board has no six hour limit under this type.
+            Build.VERSION.SDK_INT>=34 -> ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+            else -> ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+        }
+        if(Build.VERSION.SDK_INT>=29) startForeground(NOTIFY,notification(),type) else startForeground(NOTIFY,notification())
+    }
+
+    private fun setBoard(on:Boolean) {
+        if(board==on) return
+        board=on
+        shownBoard=null
+        if(on) {
+            ScoreNotification.channel(this)
+            // Scores keep arriving while the screen is off.
+            wakeLock=power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"forgewar:board").apply {
+                setReferenceCounted(false)
+                acquire()
+            }
+        } else {
+            wakeLock?.release()
+            wakeLock=null
+        }
+        if(!destroyed) (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).notify(NOTIFY,notification())
+    }
+
+    /** At most one change a second. A new order or a lost connection shows at once. */
+    private fun refreshBoard() {
+        if(!board || destroyed) return
+        val next=ScoreNotification.board(lastState,connected)
+        val shown=shownBoard
+        if(next==shown) return
+        val wait=if(shown==null || next.order!=shown.order) 0L else 1000-(SystemClock.elapsedRealtime()-shownAt)
+        if(wait>0) {
+            if(!boardQueued) {
+                boardQueued=true
+                handler.postDelayed({
+                    boardQueued=false
+                    refreshBoard()
+                },wait)
+            }
+            return
+        }
+        shownAt=SystemClock.elapsedRealtime()
+        (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).notify(NOTIFY,notification())
+    }
+
+    /** Vibrates once for a fresh order. An order from before this phone connected stays silent. */
+    private fun alertOrder(state:JSONObject) {
+        val command=state.optJSONObject("command") ?: return
+        val order=ScoreOverlay.Order.of(command)
+        val at=command.optLong("at")
+        val key="$order/$at"
+        if(key==alertedOrder) return
+        alertedOrder=key
+        if((rx || board) && System.currentTimeMillis()+offset-at<10000) ScoreNotification.vibrate(this,order)
+    }
+
+    private fun notification():Notification = if(board)
+        ScoreNotification.build(this,ScoreNotification.board(lastState,connected).also { shownBoard=it })
+    else Notification.Builder(this,CHANNEL)
         .setContentTitle("Forge War")
         .setContentText("점수 공유 연결 유지 중")
-        .setSmallIcon(android.R.drawable.stat_notify_sync)
+        .setSmallIcon(R.drawable.ic_score)
         .setOngoing(true)
         .build()
     private var joining=false
@@ -253,7 +333,7 @@ class BridgeService : Service() {
                     .put("type","auth")
                     .put("token",token)
                     .put("tx",tx)
-                    .put("rx",rx)
+                    .put("rx",rx || board)
                     .toString())
             }
             override fun onMessage(webSocket:WebSocket,text:String) {
@@ -279,6 +359,7 @@ class BridgeService : Service() {
         lastAck=0
         handler.post {
             lastState?.let { updateOverlayText(JSONObject(it.toString()).put("live",false)) }
+            refreshBoard()
         }
         prefs.edit().putBoolean("connected",false).putBoolean("healthy",false).putString("status","서버 연결 끊김").apply()
         handler.postDelayed({ if(!destroyed) connect() },1500)
@@ -296,8 +377,9 @@ class BridgeService : Service() {
                 recognizer=ScoreRecognizer(config)
                 handler.removeCallbacks(pingLoop)
                 handler.post(pingLoop)
-                socket?.send(JSONObject().put("type","mode").put("tx",tx).put("rx",rx).toString())
+                sendMode()
                 showOverlay()
+                refreshBoard()
             }
             "role" -> {
                 role=o.optString("role",role)
@@ -341,6 +423,8 @@ class BridgeService : Service() {
                     .putInt("teamOnline",o.optInt("teamOnline",-1))
                     .putLong("delay",score?.optLong("delayMs") ?: 0)
                     .apply()
+                refreshBoard()
+                alertOrder(o)
                 if(rx) {
                     handler.post {
                         updateOverlayText(o)
@@ -436,7 +520,7 @@ class BridgeService : Service() {
         try {
             val code=i.getIntExtra("projectionCode",Activity.RESULT_CANCELED)
             val data=i.getParcelableExtra<Intent>("projectionData") ?: return
-            if(Build.VERSION.SDK_INT>=29) startForeground(NOTIFY,notification(),ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
+            foreground(true)
             val manager=getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
             val activeProjection=manager.getMediaProjection(code,data) ?: throw IllegalStateException("화면 캡처 승인 실패")
             projection=activeProjection
@@ -445,7 +529,7 @@ class BridgeService : Service() {
                         if(projection===activeProjection && !destroyed) {
                             stopCapture()
                             showOverlay()
-                            if(!rx) stopSelf()
+                            if(!rx && !board) stopSelf()
                         }
                     }
                 }
@@ -673,7 +757,7 @@ class BridgeService : Service() {
         tx=false
         lastAck=0
         lastPair=""
-        if(!destroyed && Build.VERSION.SDK_INT>=29) startForeground(NOTIFY,notification(),ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+        if(!destroyed) foreground(false)
         prefs.edit().putBoolean("healthy",false).putBoolean("tx",false).apply()
         captureHandler.removeCallbacks(frameLoop)
         val old=reader
@@ -696,11 +780,7 @@ class BridgeService : Service() {
                 warScreenAt=0L
             }
         }
-        if(connected && !destroyed) socket?.send(JSONObject()
-            .put("type","mode")
-            .put("tx",false)
-            .put("rx",rx)
-            .toString())
+        if(!destroyed) sendMode()
     }
 
     override fun onConfigurationChanged(newConfig:android.content.res.Configuration) {
@@ -712,6 +792,7 @@ class BridgeService : Service() {
         destroyed=true
         connected=false
         rx=false
+        setBoard(false)
         prefs.edit().putBoolean("connected",false).putBoolean("rx",false).apply()
         handler.removeCallbacksAndMessages(null)
         captureHandler.removeCallbacksAndMessages(null)
@@ -727,7 +808,7 @@ class BridgeService : Service() {
         super.onDestroy()
     }
 
-    /** Android 15 limits a receive-only connection to six hours a day. */
+    /** Android limits some background services. Leaving in time avoids a crash. */
     override fun onTimeout(startId:Int,fgsType:Int) { stopSelf() }
 
     override fun onBind(intent:Intent?)=null

@@ -21,6 +21,13 @@ class MainActivity : Activity() {
     private lateinit var rxButton: Button
     private var tx = false
     private var rx = false
+    private var board = false
+    private lateinit var boardButton: Button
+    private lateinit var updateButton: Button
+    private val notificationRequest = 501
+    private val installResult = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, intent: Intent) = AppUpdate.result(this@MainActivity, intent)
+    }
     private val idleClient by lazy { GuildConnection.builder(this).callTimeout(6,TimeUnit.SECONDS).build() }
     @Volatile private var idleCheck:Call?=null
     private var checking=false
@@ -40,6 +47,9 @@ class MainActivity : Activity() {
             prefs.edit().remove("token").remove("role").remove("server").apply()
         }
         prefs.edit().remove("name").apply()
+        val results = IntentFilter(AppUpdate.STATUS)
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(installResult, results, RECEIVER_NOT_EXPORTED)
+        else @Suppress("UnspecifiedRegisterReceiverFlag") registerReceiver(installResult, results)
         showDashboard()
     }
 
@@ -132,7 +142,7 @@ class MainActivity : Activity() {
     private fun toast(text:String) = Toast.makeText(this,text,Toast.LENGTH_LONG).show()
 
     private fun renewService() {
-        if(BridgeService.tx || BridgeService.rx) startForegroundService(Intent(this,BridgeService::class.java).setAction(BridgeService.RENEW))
+        if(BridgeService.tx || BridgeService.rx || BridgeService.board) startForegroundService(Intent(this,BridgeService::class.java).setAction(BridgeService.RENEW))
     }
 
     private fun askOfficerCode() {
@@ -167,7 +177,14 @@ class MainActivity : Activity() {
     private fun showDashboard() {
         tx=BridgeService.tx
         rx=BridgeService.rx
+        board=BridgeService.board
         root=layout("전쟁 점수")
+        updateButton=button("") { update() }.apply {
+            visibility=View.GONE
+            setTextColor(-1)
+            setBackgroundColor(0xff1273cc.toInt())
+        }
+        root.addView(updateButton)
         status=TextView(this).apply {
             text="서버 연결을 준비하고 있습니다"
             textSize=16f
@@ -187,8 +204,17 @@ class MainActivity : Activity() {
                 refreshButtons()
             }
         }
+        boardButton=button("잠금화면 점수판 켜기") { toggleBoard() }
         root.addView(txButton)
         root.addView(rxButton)
+        root.addView(boardButton)
+        if(Build.VERSION.SDK_INT>=36 && !getSystemService(NotificationManager::class.java).canPostPromotedNotifications()) {
+            root.addView(button("실시간 알림(Now Bar) 허용") {
+                runCatching {
+                    startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,packageName))
+                }.onFailure { toast("이 휴대폰에서는 설정 → 알림에서 실시간 알림을 켜 주세요.") }
+            })
+        }
         trend=PresenceTrend.Panel(this).also { root.addView(it) }
         root.addView(button("수신 오버레이 권한 설정") { askOverlay() })
         root.addView(OverlayOptions.controls(this) { updateService() })
@@ -198,7 +224,7 @@ class MainActivity : Activity() {
         })
         root.addView(button("서버 연결 설정") { serverSettings() })
         root.addView(TextView(this).apply {
-            text="점수 송신을 켜고 게임의 전쟁 화면을 열면 자동으로 전송됩니다. 적 길드 명단을 열고 끝까지 스크롤하면 온라인 인원을 셉니다."
+            text="점수 송신을 켜고 게임의 전쟁 화면을 열면 자동으로 전송됩니다. 적 길드 명단을 열고 끝까지 스크롤하면 온라인 인원을 셉니다. 송신 중에 화면을 잠그면 송신이 멈춥니다.\n\n버전 ${BuildConfig.VERSION_NAME}"
             textSize=13f
             setTextColor(0xff9ca3af.toInt())
             setPadding(8,20,8,8)
@@ -210,6 +236,75 @@ class MainActivity : Activity() {
             refreshStatus()
             ui.postDelayed(this,500)
         } })
+    }
+
+    private fun toggleBoard() {
+        if(board) {
+            board=false
+            updateService()
+            refreshButtons()
+            return
+        }
+        if(Build.VERSION.SDK_INT>=33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS),notificationRequest)
+            return
+        }
+        startBoard()
+    }
+
+    private fun startBoard() {
+        if(!getSystemService(NotificationManager::class.java).areNotificationsEnabled()) {
+            toast("잠금화면 점수판을 쓰려면 알림을 허용해 주세요.")
+            startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,packageName))
+            return
+        }
+        board=true
+        updateService()
+        refreshButtons()
+        // Without this exemption some phones pause the connection while the screen is off.
+        if(!getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)) runCatching {
+            @Suppress("BatteryLife")
+            startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,Uri.parse("package:$packageName")))
+        }
+    }
+
+    override fun onRequestPermissionsResult(requestCode:Int,permissions:Array<out String>,grantResults:IntArray) {
+        super.onRequestPermissionsResult(requestCode,permissions,grantResults)
+        // After a refusal this opens the notification settings, where it can still be allowed.
+        if(requestCode==notificationRequest && grantResults.isNotEmpty()) startBoard()
+    }
+
+    private fun update() {
+        when(AppUpdate.state) {
+            AppUpdate.State.AVAILABLE, AppUpdate.State.FAILED -> AppUpdate.download(this)
+            AppUpdate.State.READY -> {
+                if(!AppUpdate.allowed(this)) {
+                    toast("'이 출처 허용'을 켠 뒤 돌아와 다시 눌러 주세요.")
+                    return
+                }
+                if(!tx && !rx && !board) AppUpdate.install(this)
+                else AlertDialog.Builder(this).setTitle("지금 업데이트할까요?")
+                    .setMessage("업데이트하는 동안 앱이 꺼지고 송신과 수신이 멈춥니다. 전쟁 중이면 끝난 뒤에 하세요.")
+                    .setNegativeButton("나중에",null).setPositiveButton("업데이트") { _,_ -> AppUpdate.install(this) }.show()
+            }
+            AppUpdate.State.INSTALLING -> AppUpdate.again()
+            else -> {}
+        }
+    }
+
+    private fun refreshUpdate() {
+        AppUpdate.check(this)
+        val name=AppUpdate.release?.name.orEmpty()
+        val label=when(AppUpdate.state) {
+            AppUpdate.State.NONE -> ""
+            AppUpdate.State.AVAILABLE -> "새 버전 $name 받기 (${(AppUpdate.release?.size ?: 0)/1_000_000}MB)"
+            AppUpdate.State.DOWNLOADING -> "새 버전 $name 받는 중 ${AppUpdate.percent}%"
+            AppUpdate.State.READY -> "새 버전 $name 업데이트"
+            AppUpdate.State.INSTALLING -> "$name 설치 중"
+            AppUpdate.State.FAILED -> "${AppUpdate.error} · 다시 시도"
+        }
+        updateButton.visibility=if(label.isEmpty()) View.GONE else View.VISIBLE
+        if(updateButton.text.toString()!=label) updateButton.text=label
     }
 
     private fun toggleTx() {
@@ -240,14 +335,15 @@ class MainActivity : Activity() {
                 .putExtra("projectionCode",resultCode)
                 .putExtra("projectionData",data)
                 .putExtra("rx",rx)
+                .putExtra("board",board)
             startForegroundService(i)
             refreshButtons()
         }
     }
 
     private fun updateService() {
-        if(tx) startForegroundService(Intent(this,BridgeService::class.java).setAction(BridgeService.MODE).putExtra("rx",rx))
-        else if(rx) startForegroundService(Intent(this,BridgeService::class.java).setAction(BridgeService.START).putExtra("rx",true))
+        if(tx) startForegroundService(Intent(this,BridgeService::class.java).setAction(BridgeService.MODE).putExtra("rx",rx).putExtra("board",board))
+        else if(rx || board) startForegroundService(Intent(this,BridgeService::class.java).setAction(BridgeService.START).putExtra("rx",rx).putExtra("board",board))
         else stopService(Intent(this,BridgeService::class.java))
     }
 
@@ -255,6 +351,7 @@ class MainActivity : Activity() {
         if(::txButton.isInitialized) {
             txButton.text=if(tx) "점수 송신 중지" else "점수 송신 시작"
             rxButton.text=if(rx) "점수 수신 중지" else "점수 수신 시작"
+            boardButton.text=if(board) "잠금화면 점수판 끄기" else "잠금화면 점수판 켜기"
         }
     }
     // Keep an open dashboard visible to the team even before an overlay is started.
@@ -290,36 +387,40 @@ class MainActivity : Activity() {
     }
 
     private fun refreshStatus() {
-        if(tx!=BridgeService.tx || rx!=BridgeService.rx) {
+        refreshUpdate()
+        if(tx!=BridgeService.tx || rx!=BridgeService.rx || board!=BridgeService.board) {
             tx=BridgeService.tx
             rx=BridgeService.rx
+            board=BridgeService.board
             refreshButtons()
         }
         trend?.refresh()
-        if(!tx && !rx) checkIdleLogin() else {
+        val idle=!tx && !rx && !board
+        if(idle) checkIdleLogin() else {
             idleCounts=""
             nextCheck=0L
         }
         val healthy=tx && prefs.getBoolean("healthy",false)
-        val connected=(tx || rx) && prefs.getBoolean("connected",false)
+        val connected=!idle && prefs.getBoolean("connected",false)
         val s=when {
-            !tx && !rx -> "대기"
+            idle -> "대기"
             !connected -> "연결 중"
             healthy -> "점수 전송 중"
             tx -> "점수 화면 대기"
             else -> "연결됨"
         }
         status.text=when {
-            !tx && !rx -> idleCounts.ifEmpty { s }
+            idle -> idleCounts.ifEmpty { s }
             !connected -> s
             else -> "$s\n송신자 ${prefs.getInt("active",0)} · ${prefs.getLong("delay",0)} ms"
         }
-        status.setTextColor(if(!tx && !rx) 0xffb4c6db.toInt() else if(healthy || (connected && !tx)) 0xff4ade80.toInt() else if(connected) 0xfffbbf24.toInt() else 0xfff87171.toInt())
+        status.setTextColor(if(idle) 0xffb4c6db.toInt() else if(healthy || (connected && !tx)) 0xff4ade80.toInt() else if(connected) 0xfffbbf24.toInt() else 0xfff87171.toInt())
     }
 
     override fun onDestroy() {
         idleCheck?.cancel()
         idleCheck=null
+        unregisterReceiver(installResult)
         ui.removeCallbacksAndMessages(null)
         super.onDestroy()
     }

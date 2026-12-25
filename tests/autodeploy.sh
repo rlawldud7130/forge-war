@@ -35,6 +35,7 @@ commit() { head -c 20 /dev/urandom | od -An -tx1 | tr -d ' \n' >"$T/sha"; : >"$T
 check() { if ! eval "$1"; then echo "FAIL: $2"; cat "$T/out"; exit 1; fi; echo "ok  $2"; }
 WAIT=4; export WAIT
 
+mkdir "$T/app/web/app"; echo apk >"$T/app/web/app/latest.json" # published by ops/Release.ps1, not part of the repository
 commit; run
 check '[ ! -s "$T/docker.log" ] && grep -q "다음 정각" "$T/out"' "첫 실행은 서버 적용 시각까지 기다린다"
 run now
@@ -58,4 +59,5 @@ check '! grep -q "up -d" "$T/docker.log" && [ "$(cat "$T/app/docker-compose.yaml
 rm "$T/nobuild"; commit; ln -s index.html "$T/src/web/x.html"; run now
 check '[ ! -e "$T/app/web/x.html" ] && grep -q "올바르지" "$T/out"' "링크 파일은 거부한다"
 check '[ -z "$(ls -d "$T"/state/work.* "$T/state/lock" 2>/dev/null)" ]' "임시 파일을 남기지 않는다"
+check '[ "$(cat "$T/app/web/app/latest.json")" = apk ]' "올려 둔 앱 파일은 건드리지 않는다"
 echo "PASS"

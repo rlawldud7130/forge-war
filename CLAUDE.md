@@ -1,6 +1,6 @@
 # 포지마스터 개발 인수인계
 
-2026-12-25 기준 배포본은 **NAS 중계 1.6과 Android 0.1.6**이다. 확인한 범위는 [검증](docs/검증.md)에 기록한다.
+2026-12-25 기준 배포본은 **NAS 중계 1.6과 Android 0.1.7**이다. 확인한 범위는 [검증](docs/검증.md)에 기록한다.
 
 `main`에 올린 웹과 서버 변경은 GitHub 시험을 통과하면 NAS에 자동으로 적용된다. 웹은 1분 안팎, 서버는 매시 정각이며 서버 적용 때 점수판이 몇 초 끊긴다. 앱, Compose 파일, `ops/`는 자동으로 적용되지 않는다. NAS의 웹과 서버 파일을 직접 고치면 다음 적용 때 덮어쓴다. [자동 배포](docs/자동배포.md)
 
@@ -8,6 +8,8 @@
 
 - 점수판과 앱은 코드와 닉네임 없이 `POST /api/guest`로 접속한다. 간부는 앱에서 간부 코드를 입력하고, 관리자 코드는 `/admin`에서만 입력한다. 간부 코드는 관리 화면에서 간부 이름을 적어 발급한다. 구버전 앱을 위해 서버는 기존 길드 코드 로그인도 받는다.
 - `GuildSession.kt`가 접속 세션을, `BridgeService.kt`가 캡처와 전송, 오버레이를 맡는다. 전송 상태 오버레이(`● 점수 전송 중`)는 송신 중 항상 표시한다. 화면이 바뀌지 않으면 Android가 새 프레임을 주지 않으므로 마지막 프레임을 재사용한다. `ScoreOverlay.kt`는 점수 막대와 지시 색을 그리는 수신 창이다. 지시는 간부가 평시(`clear`, 중계 1.5 이상)를 누를 때까지 유지된다. 앱에는 아군 온라인 수를 표시하지 않는다.
+- `ScoreNotification.kt`는 잠금화면과 알림창의 점수판이다. 오버레이와 따로 켜며 초당 한 번까지 갱신하고 새 지시에만 진동한다. Android 16에서는 Live Update(`ProgressStyle`)이므로 사용자 지정 화면과 배경색을 쓰지 않는다. 사용자가 알림을 밀어서 지우면 다시 띄우지 않고 끈다.
+- `AppUpdate.kt`는 `/static/app/latest.json`으로 새 버전을 찾아 해시를 확인하고 설치한다. 파일은 `Release.cmd`가 NAS의 `web/app`에 올리며 Git에 넣지 않는다. 자동 배포는 이 폴더를 건드리지 않는다.
 - `ScoreRecognizer.kt`는 두 점수 영역의 숫자를 게임 글꼴 모양과 비교한다. 점수 막대를 찾으면 세로 위치를 따라가고, 못 찾으면 설정한 영역을 쓴다.
 - `RosterScanner.kt`는 전쟁 화면에서 열린 명단을 버튼 없이 자동으로 센다. 회원 카드의 모양을 비교하며 이름은 글자로 읽지 않는다. 우리 길드 명단은 세지 않는다. 자동 스크롤과 접근성 권한은 사용하지 않는다.
 - `server/`는 FastAPI, WebSocket, SQLite로 점수, 명령, 명단 집계를 중계한다. 송신자가 한 명이어도 일관된 점수를 약 1.2초 보내면 큰 변화를 받아들인다. 다른 정상 송신자가 있으면 두 명이 일치해야 한다.
@@ -18,7 +20,7 @@
 ## 이어서 확인할 일
 
 1. Python 3.12 환경에서 `python -m pip install -r requirements-test.txt`, `python -m pytest -q`, `python -m server.check`를 실행한다. 모의 점수판은 `python -m tests.preview`로 실행한다. [README](README.md)에 시험용 접속법, [사용법](docs/사용법.md)에 사용자 설명이 있다.
-2. Windows에서 Android SDK 36과 Android Studio JBR을 사용한다. `.\android\scripts\build.ps1 -Action Debug`로 빌드하고 전용 에뮬레이터에서 `-Action Instrumented`로 시험한다. `Release.cmd`는 APK 빌드와 NAS 복사를 한 번에 한다. 첨부 캡처 3장을 쓰는 별도 검사는 `tests/emulator_frames.py`에 있다. 원본 사진과 서명 키는 Git에 없다. 기존 앱을 업데이트하려면 같은 서명이 필요하다.
-3. 서버 시험은 11개다. WebSocket 시험은 시험 도구가 접속을 닫는 시점 때문에 `CancelledError`로 가끔 실패하며 1.3에서도 같다. Android 0.1.4 이후의 계측 시험은 아직 실행하지 않았다. 실제 휴대폰의 해상도별 인식과 오버레이 간섭, 상대 명단 전체 완주, 외부 회선 지연은 추가 확인이 필요하다. 같은 위치의 다른 숫자도 점수로 읽을 수 있다.
+2. Windows에서 Android SDK 36과 Android Studio JBR을 사용한다. `.\android\scripts\build.ps1 -Action Debug`로 빌드하고 전용 에뮬레이터에서 `-Action Instrumented`로 시험한다. `Release.cmd`는 APK 빌드, 서명 비교, NAS 게시를 한 번에 한다. 먼저 `versionCode`와 `versionName`을 올린다. 첨부 캡처 3장을 쓰는 별도 검사는 `tests/emulator_frames.py`에 있다. 원본 사진과 서명 키는 Git에 없다. 기존 앱을 업데이트하려면 같은 서명이 필요하다.
+3. 서버 시험은 12개다. 잠금화면 점수판과 앱 업데이트는 실제 휴대폰에서 확인하지 않았다. Android 0.1.4 이후의 계측 시험은 아직 실행하지 않았다. 실제 휴대폰의 해상도별 인식과 오버레이 간섭, 상대 명단 전체 완주, 외부 회선 지연은 추가 확인이 필요하다. 같은 위치의 다른 숫자도 점수로 읽을 수 있다.
 
 예전 `forge-war-video-1` 컨테이너는 쓰지 않아 중지했다. 프로젝트를 다시 빌드하면 켜질 수 있으니 다시 중지한다. DSM의 `forge-war` 전용 프로젝트와 `records` 볼륨을 유지한다. 자동 배포가 이미지 태그를 `git-<커밋>`으로 바꾼다. 직접 배포할 때는 이미지 태그를 올린다. 운영 비밀 값은 NAS와 운영자 PC의 별도 저장소에 있다. 운영 서버로 모의 명령을 보내지 않는다. [운영](docs/운영.md) · [검증](docs/검증.md) · [OCR](docs/OCR.md) · [통신 규격](PROTOCOL.md)

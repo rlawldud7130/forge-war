@@ -97,7 +97,7 @@ Android Studio와 Android SDK 36이 필요합니다.
 2. Windows에서 `.\android\scripts\build.ps1 -Action Debug`를 실행합니다.
 3. `android/artifacts`에 APK가 생깁니다.
 
-이미 설치한 앱을 업데이트하려면 같은 서명 키로 빌드해야 합니다.
+이미 설치한 앱을 업데이트하려면 같은 서명 키로 빌드해야 합니다. `Release.cmd`는 빌드한 APK를 NAS에 올려 설치된 앱이 스스로 업데이트하게 합니다. [배포와 운영](docs/운영.md)
 
 ## 문서
 

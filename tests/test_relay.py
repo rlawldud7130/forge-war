@@ -319,6 +319,13 @@ def test_only_public_board_allows_clan_manager_frame(tmp_path):
             assert state["receivers"] == 1 and state["total"] == 0
 
 
+def test_app_file_downloads_as_an_app(tmp_path):
+    import mimetypes
+
+    create_app(params(tmp_path))
+    assert mimetypes.guess_type("forge-war.apk")[0] == "application/vnd.android.package-archive"
+
+
 def test_external_web_origin(tmp_path):
     cfg = params(tmp_path)
     from dataclasses import replace

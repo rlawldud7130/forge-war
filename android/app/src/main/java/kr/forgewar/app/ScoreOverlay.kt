@@ -18,7 +18,17 @@ import kotlin.math.sqrt
 
 /** Receiver window. The whole window turns yellow or red while an order is active. */
 internal class ScoreOverlay(c: Context) : LinearLayout(c) {
-    enum class Order { NONE, HOLD, FIRE }
+    enum class Order {
+        NONE, HOLD, FIRE;
+
+        companion object {
+            fun of(command: JSONObject?) = when (command?.optString("action")) {
+                "fire" -> FIRE
+                "hold" -> HOLD
+                else -> NONE
+            }
+        }
+    }
 
     private val density = resources.displayMetrics.density
     private fun dp(n: Float) = (density * n).toInt()
@@ -65,11 +75,7 @@ internal class ScoreOverlay(c: Context) : LinearLayout(c) {
     /** [tight] keeps the window above the game's score digits while this phone is also sending. */
     fun show(state: JSONObject, connected: Boolean, serverNow: Long, tight: Boolean) {
         val order = state.optJSONObject("command")
-        this.order = if (!connected) Order.NONE else when (order?.optString("action")) {
-            "fire" -> Order.FIRE
-            "hold" -> Order.HOLD
-            else -> Order.NONE
-        }
+        this.order = if (connected) Order.of(order) else Order.NONE
         val active = this.order != Order.NONE
         val ink = if (this.order == Order.HOLD) 0xff17120a.toInt() else -1
         setBackgroundColor(when (this.order) { Order.FIRE -> 0xffe01b2d.toInt(); Order.HOLD -> 0xffffc400.toInt(); else -> IDLE })

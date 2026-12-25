@@ -1,6 +1,7 @@
 import asyncio
 import contextlib
 import json
+import mimetypes
 import os
 import signal
 import time
@@ -405,6 +406,8 @@ def create_app(settings=None):
     async def admin_page():
         return FileResponse(ROOT / "web/admin.html")
 
+    # Slim images do not know this type, and browsers would show the app file as text.
+    mimetypes.add_type("application/vnd.android.package-archive", ".apk")
     app.mount("/static", StaticFiles(directory=ROOT / "web"))
     if cfg.fixture:
         folder = ROOT / "tests/ocr"
