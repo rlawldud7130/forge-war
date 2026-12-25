@@ -4,7 +4,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    image: forge-war-relay:1.5
+    image: forge-war-relay:1.6
     restart: unless-stopped
     env_file: ./relay.env
     environment:

@@ -35,6 +35,7 @@ from .relay import Peer, Relay
 from .store import Store, digest
 
 ROOT = Path(__file__).resolve().parent.parent
+BOARD_PARENT = "https://gptjyp-ops.github.io"
 
 
 class Limit:
@@ -147,26 +148,32 @@ def create_app(settings=None):
     async def guard(request, call_next):
         origin = request.headers.get("origin")
         if origin and origin != cfg.origin:
-            return JSONResponse({"detail": "허용되지 않은 출처"}, 403)
-        if request.method == "POST":
-            length = request.headers.get("content-length", "")
-            if not length.isdigit() or len(length) > 7 or int(length) > 65536:
-                return JSONResponse({"detail": "요청 크기를 확인하세요"}, 413)
-        if not limiter.allow(("http", request.client.host), 240, 10):
-            return JSONResponse({"detail": "요청 한도 초과"}, 429)
-        response = await call_next(request)
+            response = JSONResponse({"detail": "허용되지 않은 출처"}, 403)
+        elif request.method == "POST" and not valid_length(request.headers.get("content-length", "")):
+            response = JSONResponse({"detail": "요청 크기를 확인하세요"}, 413)
+        elif not limiter.allow(("http", request.client.host), 240, 10):
+            response = JSONResponse({"detail": "요청 한도 초과"}, 429)
+        else:
+            response = await call_next(request)
+        # Match the handler, not the path alone: static files and error responses stay locked.
+        is_board = request.scope.get("endpoint") is board and response.status_code == 200
+        ancestors = BOARD_PARENT if is_board else "'none'"
+        if not is_board:
+            response.headers["X-Frame-Options"] = "DENY"
         response.headers.update(
             {
                 "Cache-Control": "no-store",
                 "X-Content-Type-Options": "nosniff",
                 "Referrer-Policy": "no-referrer",
-                "X-Frame-Options": "DENY",
                 "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' "
                 + cfg.origin.replace("http", "ws", 1)
-                + "; media-src 'self'; img-src 'self' data:; manifest-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'",
+                + f"; media-src 'self'; img-src 'self' data:; manifest-src 'self'; frame-ancestors {ancestors}; object-src 'none'; base-uri 'none'",
             }
         )
         return response
+
+    def valid_length(length):
+        return length.isdigit() and len(length) <= 7 and int(length) <= 65536
 
     async def authorized(request: Request):
         auth = request.headers.get("authorization", "")
