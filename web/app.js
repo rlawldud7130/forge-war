@@ -3,9 +3,19 @@
   const $ = (id) => document.getElementById(id),
     tokenKey = 'forgewar.guest',
     adminKey = 'forgewar.admin';
+  // Never inherit admin credentials in a frame. Keep its guest token in memory.
+  const embedded = window.self !== window.top;
+  function savedToken() {
+    if (embedded) return '';
+    try {
+      return sessionStorage.getItem(adminKey) || localStorage.getItem(tokenKey) || '';
+    } catch {
+      return '';
+    }
+  }
   let joining = 0,
     retryTimer = 0,
-    token = sessionStorage.getItem(adminKey) || localStorage.getItem(tokenKey) || '',
+    token = savedToken(),
     me = null,
     ws = null,
     offset = 0,
@@ -70,9 +80,14 @@
     return data;
   }
   function forget() {
-    if (sessionStorage.getItem(adminKey) === token) sessionStorage.removeItem(adminKey);
-    else localStorage.removeItem(tokenKey);
-    token = localStorage.getItem(tokenKey) || '';
+    const previous = token;
+    token = '';
+    if (embedded) return;
+    try {
+      if (sessionStorage.getItem(adminKey) === previous) sessionStorage.removeItem(adminKey);
+      else if (localStorage.getItem(tokenKey) === previous) localStorage.removeItem(tokenKey);
+      token = localStorage.getItem(tokenKey) || '';
+    } catch {}
   }
   async function enter() {
     if (joining) return;
@@ -82,7 +97,11 @@
       if (!token) {
         me = await api('/api/guest', {});
         token = me.token;
-        localStorage.setItem(tokenKey, token);
+        if (!embedded) {
+          try {
+            localStorage.setItem(tokenKey, token);
+          } catch {}
+        }
       }
       account();
       connect();
@@ -94,7 +113,7 @@
     }
   }
   function account() {
-    const admin = me?.role === 'admin';
+    const admin = !embedded && me?.role === 'admin';
     $('adminLink').classList.toggle('hidden', !admin);
     $('logoutBtn').classList.toggle('hidden', !admin);
   }

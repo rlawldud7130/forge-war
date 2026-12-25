@@ -1,6 +1,7 @@
 import asyncio
 import json
 import pytest
+from starlette.websockets import WebSocketDisconnect
 from pydantic import ValidationError
 from fastapi.testclient import TestClient
 
@@ -237,6 +238,46 @@ def test_payload_validation():
         Config(unchangedHeartbeatMs=900)
     with pytest.raises(ValidationError):
         Config(markers=[dict(x=2, y=0.5, color="#000000", tolerance=10)])
+
+
+def test_only_public_board_allows_clan_manager_frame(tmp_path):
+    parent = "https://gptjyp-ops.github.io"
+    cfg = params(tmp_path)
+    with TestClient(create_app(cfg)) as client:
+        board = client.get("/", headers={"Sec-Fetch-Dest": "iframe"})
+        assert board.status_code == 200
+        assert "x-frame-options" not in board.headers
+        policy = board.headers["content-security-policy"]
+        assert policy.count("frame-ancestors") == 1
+        assert f"frame-ancestors {parent};" in policy
+        assert "connect-src 'self' ws://testserver;" in policy
+        assert "access-control-allow-origin" not in board.headers
+        blocked = [
+            client.get("/admin"),
+            client.get("/static/admin.html"),
+            client.get("/static/index.html"),
+            client.get("/static/app.js"),
+            client.get("/api/admin"),
+            client.get("/missing"),
+            client.post("/", json={}),
+            client.post("/api/guest", json={}, headers={"Origin": parent}),
+        ]
+        assert blocked[-1].status_code == 403
+        for response in blocked:
+            assert response.headers["x-frame-options"] == "DENY"
+            assert response.headers["content-security-policy"] == policy.replace(parent, "'none'")
+            assert "access-control-allow-origin" not in response.headers
+        with pytest.raises(WebSocketDisconnect) as closed:
+            with client.websocket_connect("/ws", headers={"Origin": parent}):
+                pytest.fail("Parent site must not connect directly")
+        assert closed.value.code == 4403
+        guest = client.post("/api/guest", json={}, headers={"Origin": cfg.origin})
+        assert guest.headers["x-frame-options"] == "DENY"
+        with client.websocket_connect("/ws", headers={"Origin": cfg.origin}) as ws:
+            ws.send_json(dict(type="auth", token=guest.json()["token"], tx=False, rx=True))
+            assert ws.receive_json()["role"] == "member"
+            state = ws.receive_json()
+            assert state["receivers"] == 1 and state["total"] == 0
 
 
 def test_external_web_origin(tmp_path):

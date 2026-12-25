@@ -5,7 +5,7 @@ import tempfile
 from pathlib import Path
 import uvicorn
 from fastapi.responses import FileResponse
-from server.main import create_app
+from server.main import BOARD_PARENT, create_app
 from server.models import Settings, Score, Command, now
 from server.relay import Peer
 
@@ -29,7 +29,7 @@ async def run():
             response.headers["X-Frame-Options"] = "SAMEORIGIN"
             response.headers["Content-Security-Policy"] = response.headers.get(
                 "Content-Security-Policy", ""
-            ).replace("frame-ancestors 'none'", "frame-ancestors 'self'")
+            ).replace(f"frame-ancestors {BOARD_PARENT}", "frame-ancestors 'self'")
             return response
 
         @app.get("/sizes")
