@@ -1461,3 +1461,10 @@ td {
   body:not(.compact) .score-chart-wrap { height: 150px; }
   body:not(.compact) .online-chart-wrap { height: 110px; }
 }
+
+/* No room for the clock beside the order in the narrowest popup. */
+@media (max-width: 180px) {
+  .compact .clock {
+    display: none;
+  }
+}
