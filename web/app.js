@@ -53,7 +53,7 @@
     if (c) {
       $('connDot').className = 'dot ' + (ok ? 'online' : 'offline');
       $('connText').textContent = text;
-      c.classList.toggle('hidden', ok || text === '연결 중');
+      c.classList.remove('hidden');
     }
     if (lost) {
       lost.classList.toggle('hidden', ok || text === '연결 중');
@@ -433,7 +433,7 @@
       ctx.moveTo(p.l, y);
       ctx.lineTo(w - p.r, y);
       ctx.stroke();
-      ctx.fillStyle = '#718394';
+      ctx.fillStyle = '#a1a1a1';
       ctx.textAlign = 'left';
       ctx.fillText(String(Math.round(value)), 2, y);
     }
@@ -443,7 +443,7 @@
       ctx.beginPath();
       ctx.moveTo(xx(a.at), yy(a.online));
       ctx.lineTo(xx(b.at), yy(b.online));
-      ctx.strokeStyle = b === data.at(-1) && onlineView?.current ? '#adf274' : '#6eb8fa';
+      ctx.strokeStyle = b === data.at(-1) && onlineView?.current ? '#adf274' : '#60e4eb';
       ctx.lineWidth = 1.8;
       ctx.setLineDash(b.at - a.at > 120000 ? [4, 4] : []);
       ctx.stroke();
@@ -452,10 +452,10 @@
     for (const [i, d] of data.entries()) {
       ctx.beginPath();
       ctx.arc(xx(d.at), yy(d.online), i === data.length - 1 ? 3 : 1.8, 0, Math.PI * 2);
-      ctx.fillStyle = i === data.length - 1 && !onlineView?.current ? '#6eb8fa' : '#adf274';
+      ctx.fillStyle = i === data.length - 1 && !onlineView?.current ? '#60e4eb' : '#adf274';
       ctx.fill();
     }
-    ctx.fillStyle = '#718394';
+    ctx.fillStyle = '#a1a1a1';
     ctx.font = '8px monospace';
     ctx.textAlign = 'left';
     ctx.fillText(
@@ -556,7 +556,7 @@
       ctx.moveTo(pad.l, y);
       ctx.lineTo(w - pad.r, y);
       ctx.stroke();
-      ctx.fillStyle = '#728394';
+      ctx.fillStyle = '#a1a1a1';
       ctx.textAlign = 'left';
       ctx.fillText(shortNumber(max - ((max - min) * i) / 2), 1, y);
     }
@@ -564,8 +564,8 @@
       pad.l + (w - pad.l - pad.r) * (chart.length < 2 ? 0.5 : i / (chart.length - 1));
     const y = (v) => pad.t + ((h - pad.t - pad.b) * (max - v)) / (max - min);
     for (const [key, color] of [
-      ['left', '#6eb8fa'],
-      ['right', '#ff6370'],
+      ['left', '#60e4eb'],
+      ['right', '#ff616b'],
     ]) {
       ctx.beginPath();
       chart.forEach((item, i) =>

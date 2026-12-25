@@ -1525,3 +1525,88 @@ td {
   .dashboard .score-number { font-size: 11px; }
   .compact .dashboard .score-number { font-size: 10px; }
 }
+
+/* OLED Black — scoreboard only, leaving admin and other screens untouched. */
+html.oled-root { background: #000; }
+body.oled {
+  min-height: 100vh;
+  --bg: #000000;
+  --panel: #111111;
+  --line: #303030;
+  --text: #ffffff;
+  --muted: #a1a1a1;
+  --blue: #60e4eb;
+  --red: #ff616b;
+  --lime: #a8ed70;
+  --amber: #ffd166;
+}
+.oled .topbar { border-color: #252525; gap: 10px; }
+.oled .board-brand { margin: 0; color: #fff; font-size: 15px; font-weight: 800; letter-spacing: .06em; white-space: nowrap; }
+.oled .connection { color: var(--muted); margin-left: auto; margin-right: 0; white-space: nowrap; }
+.oled .connection .dot.online { background: var(--blue); }
+.oled .quick-btn, .oled .quick-menu { background: #111; border-color: #303030; color: #e5e5e5; }
+.oled .quick-btn.active, .oled .quick-btn:hover { border-color: var(--blue); color: var(--blue); }
+.oled .quick-menu a:hover, .oled .quick-menu button:hover { background: #242424; }
+.oled .dashboard .panel { background: var(--panel); border-color: var(--line); border-radius: 12px; }
+.oled .command-banner { background: var(--panel); border-color: #303030; border-left-color: #777; border-radius: 10px; }
+.oled .command-icon { background: #222; color: #dedede; }
+.oled .command-copy span, .oled .clock { color: #bdbdbd; }
+.oled .command-hold { background: #241b0a; border-color: #594519; border-left-color: var(--amber); }
+.oled .command-hold .command-copy strong { color: var(--amber); }
+.oled .command-fire { background: #2b0d12; border-color: #652a34; border-left-color: var(--red); }
+.oled .command-fire .command-copy strong { color: var(--red); }
+.oled .command-hold .command-icon { background: #3d3012; color: var(--amber); }
+.oled .command-fire .command-icon { background: #4b1820; color: var(--red); }
+.oled .dashboard .war-bar,
+.oled .dashboard .war-bar[data-lead] { background: #0b0b0b; padding: 8px 8px 13px; gap: 8px; }
+.oled .dashboard .war-bar::after { background: var(--red); height: 5px; }
+.oled .dashboard .war-bar .bar-fill,
+.oled .dashboard .war-bar[data-lead] .bar-fill { background: var(--blue); border-right: 2px solid #000; height: 5px; }
+.oled .dashboard .war-bar .score-number {
+  padding: 12px 3px; border-radius: 8px; text-shadow: none; min-width: 0;
+  font-size: clamp(12px, 5.5vw, 36px); letter-spacing: -.055em;
+}
+.oled .dashboard #scoreLeft { color: var(--blue); background: #082428; }
+.oled .dashboard #scoreRight { color: var(--red); background: #290f14; }
+.oled .dashboard .gap { color: #f0f0f0; background: #151515; border-color: #363636; border-radius: 7px; }
+.oled .dashboard .gap::before { color: #b5b5b5; }
+.oled .dashboard .gap[data-lead='us'] { color: var(--blue); }
+.oled .dashboard .gap[data-lead='them'] { color: var(--red); }
+.oled .dashboard .people .people-us { background: #082428; border-left-color: var(--blue); }
+.oled .dashboard .people .people-them { background: #290f14; border-left-color: var(--red); }
+.oled .dashboard .people span { color: #f1f1f1; }
+.oled .dashboard .people span small { color: #aaa; }
+.oled .dashboard .trend-panel { border-top: 1px solid var(--line); }
+.oled .dashboard .online-summary-title b, .oled .trend-panel > summary { color: #e9e9e9; }
+.oled .dashboard .online-status { color: #ddd; }
+.oled .dashboard .online-status.surveying { color: var(--amber); }
+.oled .dashboard .online-status.online-old { color: var(--blue); }
+.oled .dashboard .chart-empty, .oled .dashboard .online-summary small,
+.oled .dashboard .subtle, .oled .dashboard .online-legend, .oled .compact-metrics { color: var(--muted); }
+.oled .dashboard .connection-error { position: static; padding: 4px 8px; border-radius: 0; background: #2b0d12; color: #ff9299; }
+.oled .toast { background: #181818; border-color: #333; color: #fff; }
+.oled .score-legend { display: inline-flex; align-items: center; gap: 8px; font-size: 10px; white-space: nowrap; color: #aaa; }
+.oled .score-legend i { display: inline-block; width: 8px; height: 2px; margin-right: 3px; vertical-align: middle; background: var(--blue); }
+.oled .score-legend span:last-child i { background: var(--red); }
+@media (min-width: 360px) {
+  body.oled:not(.compact) .dashboard .war-bar { padding: 12px 12px 18px; gap: 10px; }
+  body.oled:not(.compact) .dashboard .war-bar .score-number { padding: 20px 4px; font-size: clamp(17px, 5.2vw, 38px); }
+  body.oled:not(.compact) .dashboard .gap { padding: 8px 16px; }
+  body.oled:not(.compact) .score-chart-wrap { height: 165px; }
+  body.oled:not(.compact) .dashboard #onlinePanel .online-summary { min-height: 44px; }
+}
+.oled.compact .board-brand { display: none; }
+.oled.compact .dashboard .war-bar { padding: 3px 3px 8px; gap: 3px; }
+.oled.compact .dashboard .war-bar .score-number { padding: 3px 1px; font-size: clamp(10px,5.4vw,24px); gap: 1px; }
+.oled.compact .dashboard .gap { padding: 2px 6px; }
+.oled.compact .dashboard .panel { border-radius: 6px; }
+.oled.compact .dashboard .score-chart-wrap { height: max(48px,calc(100dvh - 168px)); }
+@media (max-width: 359px) {
+  .oled .board-brand { font-size: 12px; }
+  .oled .topbar { gap: 5px; }
+  .oled .score-legend { font-size: 8px; gap: 4px; }
+}
+@media (max-width: 190px) {
+  .oled.compact .dashboard .war-bar .score-number { font-size: 10px; letter-spacing: -.08em; }
+  .oled.compact .dashboard .gap { font-size: 10px; }
+}
