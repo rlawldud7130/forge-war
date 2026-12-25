@@ -1423,3 +1423,41 @@ td {
   grid-column: 4;
   grid-row: 1;
 }
+
+/* Forge War dashboard refresh — keep compact overlay geometry and live hooks. */
+.dashboard .panel { border-color: #293849; border-radius: 10px; }
+.dashboard .war-bar { isolation: isolate; background: #39202a; }
+.dashboard .war-bar[data-lead] { background: #39202a; }
+.dashboard .war-bar .bar-fill { background: #173d65; border-right: 1px solid #8da9c5; }
+.dashboard .war-bar[data-lead='us'] .bar-fill { background: #20578b; }
+.dashboard .war-bar[data-lead='them'] { background: #692d3a; }
+.dashboard .war-bar .score-number { color: #f5f8fc; text-shadow: 0 1px 4px #000; }
+.dashboard .gap { background: #0b111b; border: 1px solid #526175; }
+.dashboard .people-us { border-left: 3px solid var(--blue); }
+.dashboard .people-them { border-left: 3px solid var(--red); }
+.dashboard .people span small { color: #a1afbd; }
+.dashboard .connection-error { background: #311820; padding: 2px 5px; border-radius: 4px; }
+.quick-btn:focus-visible, .dashboard summary:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
+@media (min-width: 360px) {
+  body:not(.compact) .shell { max-width: 800px; padding: 0 16px; }
+  body:not(.compact) .topbar { height: 54px; }
+  body:not(.compact) .quick-btn { min-width: 44px; height: 44px; font-size: 15px; }
+  body:not(.compact) .quick-menu { top: 48px; }
+  body:not(.compact) .quick-menu a, body:not(.compact) .quick-menu button { font-size: 13px; min-height: 44px; }
+  body:not(.compact) .connection { font-size: 12px; }
+  body:not(.compact) .dashboard { display: flex; flex-direction: column; gap: 10px; padding-top: 12px; }
+  body:not(.compact) .dashboard > * { margin: 0; }
+  body:not(.compact) .command-banner { min-height: 54px; }
+  body:not(.compact) .command-copy strong { white-space: normal; font-size: 15px; }
+  body:not(.compact) .war-bar { min-height: 96px; gap: 4px; padding: 8px 5px; }
+  body:not(.compact) .score-number { font-size: clamp(15px, 4.3vw, 32px); }
+  body:not(.compact) .gap { font-size: clamp(12px, 3.2vw, 23px); padding: 6px 4px; }
+  body:not(.compact) .people > div { padding: 12px 9px; }
+  body:not(.compact) .people strong { font-size: clamp(18px, 5vw, 25px); }
+  body:not(.compact) .trend-panel { order: 3; }
+  body:not(.compact) .online-card { order: 4; }
+  body:not(.compact) .compact-metrics { order: 5; }
+  body:not(.compact) .trend-panel > summary, body:not(.compact) .dashboard #onlinePanel .online-summary { min-height: 44px; font-size: 13px; }
+  body:not(.compact) .score-chart-wrap { height: 150px; }
+  body:not(.compact) .online-chart-wrap { height: 110px; }
+}
