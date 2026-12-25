@@ -1,4 +1,5 @@
 """Supervise a single ASGI worker; keep the Docker socket outside this service."""
+
 import asyncio
 import os
 import signal
@@ -12,12 +13,28 @@ from .check import check
 
 def run():
     asyncio.run(check())
-    child = subprocess.Popen([sys.executable, "-m", "uvicorn", "server.main:create_app",
-                              "--factory", "--host", "0.0.0.0", "--port", "8000",
-                              "--no-proxy-headers", "--ws-max-size", "4096", "--no-access-log"])
+    child = subprocess.Popen(
+        [
+            sys.executable,
+            "-m",
+            "uvicorn",
+            "server.main:create_app",
+            "--factory",
+            "--host",
+            "0.0.0.0",
+            "--port",
+            "8000",
+            "--no-proxy-headers",
+            "--ws-max-size",
+            "4096",
+            "--no-access-log",
+        ]
+    )
+
     def stop(*args):
         if child.poll() is None:
             child.terminate()
+
     signal.signal(signal.SIGTERM, stop)
     errors = 0
     while child.poll() is None:

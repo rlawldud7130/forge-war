@@ -1,4 +1,5 @@
 """A bounded, connection-scoped survey lease. No names, rows or image fields accepted."""
+
 import json
 from collections import deque
 from pydantic import Field, ValidationError
@@ -22,6 +23,7 @@ class Finished(Cancel):
 
 class Roster(Strict):
     """Counted while a sender scrolls the opponent list. Aggregates only."""
+
     war: int = Field(gt=0)
     online: int = Field(ge=0, le=5000)
     total: int = Field(gt=0, le=5000)
@@ -38,7 +40,10 @@ class Survey:
         self.started = 0
 
     async def restore(self):
-        rows = await self.relay.db.read("SELECT payload FROM events WHERE war=? AND kind='online' ORDER BY rowid DESC LIMIT 240", self.relay.war)
+        rows = await self.relay.db.read(
+            "SELECT payload FROM events WHERE war=? AND kind='online' ORDER BY rowid DESC LIMIT 240",
+            self.relay.war,
+        )
         for row in reversed(rows):
             self.latest = s = json.loads(row["payload"])
             self.history.append([s["at"], s["online"], s["total"]])
@@ -55,8 +60,13 @@ class Survey:
 
     def tick(self):
         p = self.owner
-        if p and (p not in self.relay.peers or not p.tx or p.role not in ("admin", "officer")
-                  or now()-self.started > 180000 or p.expires <= now()):
+        if p and (
+            p not in self.relay.peers
+            or not p.tx
+            or p.role not in ("admin", "officer")
+            or now() - self.started > 180000
+            or p.expires <= now()
+        ):
             self.release("조사가 만료되었거나 송신 권한이 변경되었습니다")
 
     def request(self, peer, kind, obj):
@@ -78,7 +88,7 @@ class Survey:
                 return "현재 전쟁이 아닙니다"
             if self.owner:
                 return "이미 진행 중인 조사가 있습니다"
-            if self.latest and at-self.latest["at"] < 5000:
+            if self.latest and at - self.latest["at"] < 5000:
                 return "방금 완료된 조사가 있습니다"
             self.ticket, self.owner, self.started = uid(), peer, at
             peer.put(dict(type="survey", ok=True, phase="started", ticket=self.ticket))
@@ -92,8 +102,13 @@ class Survey:
             peer.put(dict(type="survey", ok=True, phase="cancelled"))
             return
         data = Finished(**obj)
-        if (data.unique != data.total or data.online > data.total or data.completedAt < self.started-150
-                or not -150 <= at-data.completedAt <= 10000 or self.relay.db.q.full()):
+        if (
+            data.unique != data.total
+            or data.online > data.total
+            or data.completedAt < self.started - 150
+            or not -150 <= at - data.completedAt <= 10000
+            or self.relay.db.q.full()
+        ):
             self.release()
             return "미완료 또는 유효하지 않은 조사입니다. 이전 결과를 유지합니다"
         self.save(data.online, data.total, data.total, data.completedAt)
@@ -104,7 +119,14 @@ class Survey:
         entry = dict(id=uid(), war=self.relay.war, online=online, total=total, seen=seen, at=at)
         self.latest = entry
         self.history.append([entry["at"], entry["online"], entry["total"]])
-        self.relay.db.enqueue("INSERT INTO events VALUES(?,?,?,?,?)", entry["id"], entry["war"], entry["at"], "online", json.dumps(entry))
+        self.relay.db.enqueue(
+            "INSERT INTO events VALUES(?,?,?,?,?)",
+            entry["id"],
+            entry["war"],
+            entry["at"],
+            "online",
+            json.dumps(entry),
+        )
 
     def roster(self, peer, obj):
         try:
@@ -123,14 +145,19 @@ class Survey:
             return "현재 전쟁이 아닙니다"
         if not data.online <= data.seen <= data.total:
             return "인원 수를 다시 확인하세요"
-        if data.seen*5 < data.total*4:
+        if data.seen * 5 < data.total * 4:
             return "명단의 80% 이상을 확인해야 합니다"
-        if not -150 <= at-data.completedAt <= 10000 or self.relay.db.q.full():
+        if not -150 <= at - data.completedAt <= 10000 or self.relay.db.q.full():
             return "오래된 명단입니다"
         last = self.latest
-        if last and at-last["at"] < 3000:
+        if last and at - last["at"] < 3000:
             return "방금 갱신된 명단이 있습니다"
         # A partial scroll must not replace a complete count made moments ago.
-        if last and data.seen < data.total and last.get("seen", last["total"]) == last["total"] and at-last["at"] < 60000:
+        if (
+            last
+            and data.seen < data.total
+            and last.get("seen", last["total"]) == last["total"]
+            and at - last["at"] < 60000
+        ):
             return "방금 완료된 명단이 있습니다"
         self.save(data.online, data.total, data.seen, data.completedAt)

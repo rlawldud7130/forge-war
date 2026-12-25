@@ -1,4 +1,5 @@
 """Create the NAS verifier file and a Windows DPAPI-protected operator copy. Never log a credential."""
+
 import argparse
 import base64
 import ctypes
@@ -19,7 +20,9 @@ def seal(payload):
     buf = ctypes.create_string_buffer(payload)
     inp = Blob(len(payload), ctypes.addressof(buf))
     out = Blob()
-    if not ctypes.windll.crypt32.CryptProtectData(ctypes.byref(inp), None, None, None, None, 1, ctypes.byref(out)):
+    if not ctypes.windll.crypt32.CryptProtectData(
+        ctypes.byref(inp), None, None, None, None, 1, ctypes.byref(out)
+    ):
         raise ctypes.WinError()
     try:
         return base64.b64encode(ctypes.string_at(out.bytes, out.size))
@@ -38,8 +41,12 @@ def provision(dest, protected, origin):
     with protected.open("xb") as fp:
         fp.write(seal(json.dumps(value).encode()))
     with dest.open("x", encoding="ascii", newline="\n") as fp:
-        fp.write(f"ADMIN_NAME=director\nADMIN_VERIFIER_B64={base64.b64encode(verifier.encode()).decode()}\n")
-        fp.write(f"GUILD_DIGEST={hashlib.sha256(code.encode()).hexdigest()}\nPUBLIC_ORIGIN={origin}\n")
+        fp.write(
+            f"ADMIN_NAME=director\nADMIN_VERIFIER_B64={base64.b64encode(verifier.encode()).decode()}\n"
+        )
+        fp.write(
+            f"GUILD_DIGEST={hashlib.sha256(code.encode()).hexdigest()}\nPUBLIC_ORIGIN={origin}\n"
+        )
     print("Provisioned. Encrypted operator copy:", protected)
 
 

@@ -1,6 +1,6 @@
 # 포지마스터 개발 인수인계
 
-2026-12-25 기준 배포본은 **NAS 중계 1.5와 Android 0.1.6**이며 이 저장소의 소스와 같다. 확인한 범위는 [검증](docs/검증.md)에 기록한다. [점수판](https://jy7130.synology.me:8444/)
+2026-12-25 기준 배포본은 **NAS 중계 1.5와 Android 0.1.6**이며 이 저장소의 소스와 같다. 확인한 범위는 [검증](docs/검증.md)에 기록한다.
 
 ## 구현한 기능
 
@@ -14,7 +14,7 @@
 
 ## 이어서 확인할 일
 
-1. Python 3.12 환경에서 `python -m pip install -r requirements-test.txt`, `python -m pytest -q`, `python -m server.check`를 실행한다. 모의 점수판은 `python -m tests.preview`로 실행한다. [README](README.md)에 시험용 접속법이 있다.
+1. Python 3.12 환경에서 `python -m pip install -r requirements-test.txt`, `python -m pytest -q`, `python -m server.check`를 실행한다. 모의 점수판은 `python -m tests.preview`로 실행한다. [README](README.md)에 시험용 접속법, [사용법](docs/사용법.md)에 사용자 설명이 있다.
 2. Windows에서 Android SDK 36과 Android Studio JBR을 사용한다. `.\android\scripts\build.ps1 -Action Debug`로 빌드하고 전용 에뮬레이터에서 `-Action Instrumented`로 시험한다. `Release.cmd`는 APK 빌드와 NAS 복사를 한 번에 한다. 첨부 캡처 3장을 쓰는 별도 검사는 `tests/emulator_frames.py`에 있다. 원본 사진과 서명 키는 Git에 없다. 기존 앱을 업데이트하려면 같은 서명이 필요하다.
 3. 서버 시험은 10개다. WebSocket 시험은 시험 도구가 접속을 닫는 시점 때문에 `CancelledError`로 가끔 실패하며 1.3에서도 같다. Android 0.1.4 이후의 계측 시험은 아직 실행하지 않았다. 실제 휴대폰의 해상도별 인식과 오버레이 간섭, 상대 명단 전체 완주, 외부 회선 지연은 추가 확인이 필요하다. 같은 위치의 다른 숫자도 점수로 읽을 수 있다.
 

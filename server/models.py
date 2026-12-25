@@ -52,12 +52,14 @@ class Role(Strict):
 
 
 class War(Strict):
-    guilds: list[Annotated[str, Field(min_length=1, max_length=32)]] = Field(min_length=2, max_length=2)
+    guilds: list[Annotated[str, Field(min_length=1, max_length=32)]] = Field(
+        min_length=2, max_length=2
+    )
 
     @model_validator(mode="after")
     def clean(self):
         self.guilds = [s.strip() for s in self.guilds]
-        if any(not s or re.search(r'[<>\x00-\x1f]', s) for s in self.guilds):
+        if any(not s or re.search(r"[<>\x00-\x1f]", s) for s in self.guilds):
             raise ValueError("길드 이름을 확인하세요")
         return self
 
@@ -90,7 +92,7 @@ class Config(Strict):
     def bounds(self):
         self.markers = []
         for x, y, w, h in [self.left, self.right]:
-            if w < 0.005 or h < 0.001 or x+w > 1.000001 or y+h > 1.000001:
+            if w < 0.005 or h < 0.001 or x + w > 1.000001 or y + h > 1.000001:
                 raise ValueError("점수 영역이 화면을 벗어났습니다")
         return self
 
@@ -117,7 +119,7 @@ class Render(Strict):
 
 
 class Event(Strict):
-    seq: int = Field(gt=0, le=2**53-1)
+    seq: int = Field(gt=0, le=2**53 - 1)
 
 
 Points = Annotated[int, Field(ge=0, le=9999999999)]
@@ -150,8 +152,12 @@ class Metrics:
         for key, samples in self.values.items():
             a = sorted(samples)
             n = len(a)
-            result[key] = dict(n=n, avg=round(sum(a)/n, 2), p95=round(a[math.ceil(n*.95)-1], 2),
-                               p99=round(a[math.ceil(n*.99)-1], 2))
+            result[key] = dict(
+                n=n,
+                avg=round(sum(a) / n, 2),
+                p95=round(a[math.ceil(n * 0.95) - 1], 2),
+                p99=round(a[math.ceil(n * 0.99) - 1], 2),
+            )
         return result
 
 
@@ -169,13 +175,21 @@ class Settings:
 
     @classmethod
     def env(cls):
-        conf = cls(os.environ.get("DATABASE", "./war.sqlite"), os.environ.get("GUILD_CODE") or "sha256:"+os.environ["GUILD_DIGEST"],
-                   os.environ.get("ADMIN_NAME", "director"), os.environ.get("ADMIN_CODE") or "encoded:"+base64.b64decode(os.environ["ADMIN_VERIFIER_B64"], validate=True).decode(),
-                   os.environ["PUBLIC_ORIGIN"].rstrip("/"), os.getenv("RESTART_ENABLED") == "1",
-                   os.getenv("LOCAL_FIXTURE") == "1", int(os.getenv("RETENTION_DAYS", 90)),
-                   int(os.getenv("WAR_GAP_SECONDS", 1800)))
+        conf = cls(
+            os.environ.get("DATABASE", "./war.sqlite"),
+            os.environ.get("GUILD_CODE") or "sha256:" + os.environ["GUILD_DIGEST"],
+            os.environ.get("ADMIN_NAME", "director"),
+            os.environ.get("ADMIN_CODE")
+            or "encoded:"
+            + base64.b64decode(os.environ["ADMIN_VERIFIER_B64"], validate=True).decode(),
+            os.environ["PUBLIC_ORIGIN"].rstrip("/"),
+            os.getenv("RESTART_ENABLED") == "1",
+            os.getenv("LOCAL_FIXTURE") == "1",
+            int(os.getenv("RETENTION_DAYS", 90)),
+            int(os.getenv("WAR_GAP_SECONDS", 1800)),
+        )
         Login(name=conf.admin, code=conf.code)
-        local = re.fullmatch(r'http://(localhost|127\.0\.0\.1)(:\d+)?', conf.origin)
+        local = re.fullmatch(r"http://(localhost|127\.0\.0\.1)(:\d+)?", conf.origin)
         if not local and (not conf.origin.startswith("https://") or conf.fixture):
             raise ValueError("서비스에는 HTTPS 주소가 필요합니다")
         if len(conf.code) < 10 or len(conf.admin_code) < 14:

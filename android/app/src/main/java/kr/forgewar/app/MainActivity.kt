@@ -44,7 +44,11 @@ class MainActivity : Activity() {
     }
 
     private fun layout(title: String): LinearLayout {
-        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(24, 30, 24, 20); setBackgroundColor(0xff101827.toInt()) }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(24, 30, 24, 20)
+            setBackgroundColor(0xff101827.toInt())
+        }
         setContentView(ScrollView(this).apply {
             setBackgroundColor(0xff101827.toInt())
             isFillViewport=true
@@ -55,11 +59,19 @@ class MainActivity : Activity() {
             }
             addView(box)
         })
-        box.addView(TextView(this).apply { text = title; textSize = 25f; setTextColor(-1); setPadding(0,0,0,24) })
+        box.addView(TextView(this).apply {
+            text = title
+            textSize = 25f
+            setTextColor(-1)
+            setPadding(0,0,0,24)
+        })
         return box
     }
+
     private fun input(hint: String, secret: Boolean = false): EditText = EditText(this).apply {
-        this.hint = hint; setHintTextColor(0xff9ca3af.toInt()); setTextColor(-1)
+        this.hint = hint
+        setHintTextColor(0xff9ca3af.toInt())
+        setTextColor(-1)
         setSingleLine(true)
         inputType=android.text.InputType.TYPE_CLASS_TEXT
         if(secret) {
@@ -70,12 +82,18 @@ class MainActivity : Activity() {
         }
         backgroundTintList = android.content.res.ColorStateList.valueOf(0xff60a5fa.toInt())
     }
-    private fun button(label: String, onClick: () -> Unit) = Button(this).apply { text = label; setOnClickListener { onClick() } }
+
+    private fun button(label: String, onClick: () -> Unit) = Button(this).apply {
+        text = label
+        setOnClickListener { onClick() }
+    }
+
     private fun validServer(base:String):Boolean {
         val url=runCatching { java.net.URI(base) }.getOrNull() ?: return false
         return !url.host.isNullOrBlank() && url.rawUserInfo==null && url.query==null && url.fragment==null &&
             url.path.isNullOrEmpty() && (url.scheme=="https" || (BuildConfig.DEBUG && base==BuildConfig.DEFAULT_SERVER && base=="http://10.0.2.2:18765"))
     }
+
     private fun serverSettings() {
         val address=input("https://서버주소").apply {
             setTextColor(0xff132035.toInt())
@@ -94,44 +112,83 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this).setTitle("서버 연결 설정").setView(form)
             .setNegativeButton("취소",null).setPositiveButton("저장") { _,_ ->
                 val base=address.text.toString().trim().trimEnd('/')
-                if(!validServer(base)) { toast("서버의 HTTPS 주소를 확인해 주세요."); return@setPositiveButton }
+                if(!validServer(base)) {
+                    toast("서버의 HTTPS 주소를 확인해 주세요.")
+                    return@setPositiveButton
+                }
                 val moved=base!=GuildSession.base(this)
                 prefs.edit().putString("server",base).putBoolean(GuildConnection.homeKey,home.isChecked).apply()
                 // A session belongs to one server and is never sent to another.
-                if(moved) { GuildSession.expire(this,null); PresenceTrend.reset() }
-                renewService(); nextCheck=0L; showDashboard()
+                if(moved) {
+                    GuildSession.expire(this,null)
+                    PresenceTrend.reset()
+                }
+                renewService()
+                nextCheck=0L
+                showDashboard()
             }.show()
     }
+
     private fun toast(text:String) = Toast.makeText(this,text,Toast.LENGTH_LONG).show()
+
     private fun renewService() {
         if(BridgeService.tx || BridgeService.rx) startForegroundService(Intent(this,BridgeService::class.java).setAction(BridgeService.RENEW))
     }
+
     private fun askOfficerCode() {
         val code=input("간부 코드",true).apply { setTextColor(0xff132035.toInt()) }
-        val form=LinearLayout(this).apply { setPadding(36,12,36,12); addView(code,LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,LinearLayout.LayoutParams.WRAP_CONTENT)) }
+        val form=LinearLayout(this).apply {
+            setPadding(36,12,36,12)
+            addView(code,LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,LinearLayout.LayoutParams.WRAP_CONTENT))
+        }
         AlertDialog.Builder(this).setTitle("간부 코드 입력").setView(form).setNegativeButton("취소",null)
             .setPositiveButton("확인") { _,_ ->
                 val value=code.text.toString().trim()
                 if(value.isNotEmpty()) session("간부로 전환했습니다.") { GuildSession.officer(this,value) }
             }.show()
     }
+
     private fun session(done:String,work:() -> Unit) {
         Thread {
             val error=runCatching(work).exceptionOrNull()
             runOnUiThread {
                 if(isFinishing || isDestroyed) return@runOnUiThread
-                toast(when(error) { null -> done; is java.io.IOException -> "연결할 수 없습니다. 네트워크를 확인해 주세요."; else -> error.message ?: "요청에 실패했습니다." })
-                renewService(); showDashboard()
+                toast(when(error) { null ->
+                    done
+                    is java.io.IOException -> "연결할 수 없습니다. 네트워크를 확인해 주세요."
+                    else -> error.message ?: "요청에 실패했습니다."
+                })
+                renewService()
+                showDashboard()
             }
         }.start()
     }
-    private fun showDashboard() {
-        tx=BridgeService.tx; rx=BridgeService.rx
-        root=layout("전쟁 점수")
-        status=TextView(this).apply { text="서버 연결을 준비하고 있습니다"; textSize=16f; setTextColor(0xfffbbf24.toInt()); setPadding(0,0,0,16) }; root.addView(status)
 
-        txButton=button("점수 송신 시작") { toggleTx() }; rxButton=button("점수 수신 시작") { if(!rx && !Settings.canDrawOverlays(this)) { askOverlay(); Toast.makeText(this,"수신 오버레이를 위해 권한을 허용해 주세요.",Toast.LENGTH_LONG).show() } else { rx=!rx; updateService(); refreshButtons() } }
-        root.addView(txButton); root.addView(rxButton)
+    private fun showDashboard() {
+        tx=BridgeService.tx
+        rx=BridgeService.rx
+        root=layout("전쟁 점수")
+        status=TextView(this).apply {
+            text="서버 연결을 준비하고 있습니다"
+            textSize=16f
+            setTextColor(0xfffbbf24.toInt())
+            setPadding(0,0,0,16)
+        }
+        root.addView(status)
+
+        txButton=button("점수 송신 시작") { toggleTx() }
+        rxButton=button("점수 수신 시작") {
+            if(!rx && !Settings.canDrawOverlays(this)) {
+                askOverlay()
+                Toast.makeText(this,"수신 오버레이를 위해 권한을 허용해 주세요.",Toast.LENGTH_LONG).show()
+            } else {
+                rx=!rx
+                updateService()
+                refreshButtons()
+            }
+        }
+        root.addView(txButton)
+        root.addView(rxButton)
         trend=PresenceTrend.Panel(this).also { root.addView(it) }
         root.addView(button("수신 오버레이 권한 설정") { askOverlay() })
         root.addView(OverlayOptions.controls(this) { updateService() })
@@ -142,7 +199,9 @@ class MainActivity : Activity() {
         root.addView(button("서버 연결 설정") { serverSettings() })
         root.addView(TextView(this).apply {
             text="점수 송신을 켜고 게임의 전쟁 화면을 열면 자동으로 전송됩니다. 적 길드 명단을 열고 끝까지 스크롤하면 온라인 인원을 셉니다."
-            textSize=13f; setTextColor(0xff9ca3af.toInt()); setPadding(8,20,8,8)
+            textSize=13f
+            setTextColor(0xff9ca3af.toInt())
+            setPadding(8,20,8,8)
         })
         refreshButtons()
         ui.removeCallbacksAndMessages(null)
@@ -152,21 +211,52 @@ class MainActivity : Activity() {
             ui.postDelayed(this,500)
         } })
     }
+
     private fun toggleTx() {
-        if(tx) { tx=false; updateService(); refreshButtons(); return }
-        if(!Settings.canDrawOverlays(this)) { askOverlay(); Toast.makeText(this,"상태와 명령 오버레이를 위해 권한을 허용해 주세요.",Toast.LENGTH_LONG).show(); return }
+        if(tx) {
+            tx=false
+            updateService()
+            refreshButtons()
+            return
+        }
+        if(!Settings.canDrawOverlays(this)) {
+            askOverlay()
+            Toast.makeText(this,"상태와 명령 오버레이를 위해 권한을 허용해 주세요.",Toast.LENGTH_LONG).show()
+            return
+        }
         val mgr=getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
         startActivityForResult(mgr.createScreenCaptureIntent(),projectionRequest)
     }
-    private fun askOverlay() { startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))) }
+
+    private fun askOverlay() {
+        startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+    }
     @Deprecated("Android projection consent callback")
-    override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?) { super.onActivityResult(requestCode,resultCode,data); if(requestCode==projectionRequest && resultCode==RESULT_OK && data!=null) { tx=true; val i=Intent(this,BridgeService::class.java).setAction(BridgeService.START).putExtra("projectionCode",resultCode).putExtra("projectionData",data).putExtra("rx",rx); startForegroundService(i); refreshButtons() } }
+    override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?) {
+        super.onActivityResult(requestCode,resultCode,data)
+        if(requestCode==projectionRequest && resultCode==RESULT_OK && data!=null) {
+            tx=true
+            val i=Intent(this,BridgeService::class.java).setAction(BridgeService.START)
+                .putExtra("projectionCode",resultCode)
+                .putExtra("projectionData",data)
+                .putExtra("rx",rx)
+            startForegroundService(i)
+            refreshButtons()
+        }
+    }
+
     private fun updateService() {
         if(tx) startForegroundService(Intent(this,BridgeService::class.java).setAction(BridgeService.MODE).putExtra("rx",rx))
         else if(rx) startForegroundService(Intent(this,BridgeService::class.java).setAction(BridgeService.START).putExtra("rx",true))
         else stopService(Intent(this,BridgeService::class.java))
     }
-    private fun refreshButtons() { if(::txButton.isInitialized) { txButton.text=if(tx) "점수 송신 중지" else "점수 송신 시작"; rxButton.text=if(rx) "점수 수신 중지" else "점수 수신 시작" } }
+
+    private fun refreshButtons() {
+        if(::txButton.isInitialized) {
+            txButton.text=if(tx) "점수 송신 중지" else "점수 송신 시작"
+            rxButton.text=if(rx) "점수 수신 중지" else "점수 수신 시작"
+        }
+    }
     // Keep an open dashboard visible to the team even before an overlay is started.
     private fun checkIdleLogin() {
         if (!hasWindowFocus() || checking || SystemClock.elapsedRealtime()<nextCheck) return
@@ -190,18 +280,26 @@ class MainActivity : Activity() {
             ui.post {
                 checking=false
                 idleCheck=null
-                if(expired) { GuildSession.expire(this,token); nextCheck=0L }
+                if(expired) {
+                    GuildSession.expire(this,token)
+                    nextCheck=0L
+                }
                 idleCounts=counts.ifEmpty { if(expired) "" else "서버에 연결할 수 없습니다" }
             }
         }.start()
     }
+
     private fun refreshStatus() {
         if(tx!=BridgeService.tx || rx!=BridgeService.rx) {
-            tx=BridgeService.tx; rx=BridgeService.rx
+            tx=BridgeService.tx
+            rx=BridgeService.rx
             refreshButtons()
         }
         trend?.refresh()
-        if(!tx && !rx) checkIdleLogin() else { idleCounts=""; nextCheck=0L }
+        if(!tx && !rx) checkIdleLogin() else {
+            idleCounts=""
+            nextCheck=0L
+        }
         val healthy=tx && prefs.getBoolean("healthy",false)
         val connected=(tx || rx) && prefs.getBoolean("connected",false)
         val s=when {
@@ -218,5 +316,11 @@ class MainActivity : Activity() {
         }
         status.setTextColor(if(!tx && !rx) 0xffb4c6db.toInt() else if(healthy || (connected && !tx)) 0xff4ade80.toInt() else if(connected) 0xfffbbf24.toInt() else 0xfff87171.toInt())
     }
-    override fun onDestroy() { idleCheck?.cancel(); idleCheck=null; ui.removeCallbacksAndMessages(null); super.onDestroy() }
+
+    override fun onDestroy() {
+        idleCheck?.cancel()
+        idleCheck=null
+        ui.removeCallbacksAndMessages(null)
+        super.onDestroy()
+    }
 }

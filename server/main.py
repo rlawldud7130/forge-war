@@ -16,7 +16,21 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
 
-from .models import Auth, Command, Config, Login, Mode, Officer, Ping, Render, Role, Score, Settings, War, now
+from .models import (
+    Auth,
+    Command,
+    Config,
+    Login,
+    Mode,
+    Officer,
+    Ping,
+    Render,
+    Role,
+    Score,
+    Settings,
+    War,
+    now,
+)
 from .relay import Peer, Relay
 from .store import Store, digest
 
@@ -31,12 +45,12 @@ class Limit:
         at = time.monotonic()
         if len(self.log) > 4096:
             for k in list(self.log):
-                if self.log[k][-1] < at-60:
+                if self.log[k][-1] < at - 60:
                     del self.log[k]
             if len(self.log) > 4096 and key not in self.log:
                 return False
         q = self.log[key]
-        while q and q[0] < at-seconds:
+        while q and q[0] < at - seconds:
             q.popleft()
         if len(q) >= count:
             return False
@@ -63,37 +77,47 @@ def create_app(settings=None):
             attempts = [a for a in attempts if now() - a < 300000]
             attempts.append(now())
             path.write_text(json.dumps(attempts), encoding="utf8")
-            if len(attempts)==4:
+            if len(attempts) == 4:
                 db.log("5분 안에 네 차례 서버 시작. 관리자 점검이 필요합니다")
-                endpoint = os.getenv("FAILURE_WEBHOOK","")
+                endpoint = os.getenv("FAILURE_WEBHOOK", "")
                 if endpoint.startswith("https://"):
-                    async with httpx.AsyncClient(timeout=5,trust_env=False) as client:
-                        (await client.post(endpoint,json={"text":"포지마스터 서버가 반복 재시작 중입니다. DSM 로그를 확인하세요."})).raise_for_status()
-        except (OSError,ValueError,httpx.HTTPError):
+                    async with httpx.AsyncClient(timeout=5, trust_env=False) as client:
+                        (
+                            await client.post(
+                                endpoint,
+                                json={
+                                    "text": "포지마스터 서버가 반복 재시작 중입니다. DSM 로그를 확인하세요."
+                                },
+                            )
+                        ).raise_for_status()
+        except (OSError, ValueError, httpx.HTTPError):
             db.log("복구 알림 기록 또는 전달 실패")
 
     async def watch():
         traffic, tick = psutil.net_io_counters(), time.monotonic()
         last_cleanup = last_probe = tick
         while True:
-            await asyncio.sleep(.04)
+            await asyncio.sleep(0.04)
             t, ms = time.monotonic(), now()
             relay.survey.tick()
-            if t-tick >= 1:
+            if t - tick >= 1:
                 net = psutil.net_io_counters()
-                system.update(cpu=psutil.cpu_percent(), ram=psutil.virtual_memory().percent,
-                              netIn=max(0, round((net.bytes_recv-traffic.bytes_recv)/(t-tick))),
-                              netOut=max(0, round((net.bytes_sent-traffic.bytes_sent)/(t-tick))),
-                              uptime=int(t-started))
+                system.update(
+                    cpu=psutil.cpu_percent(),
+                    ram=psutil.virtual_memory().percent,
+                    netIn=max(0, round((net.bytes_recv - traffic.bytes_recv) / (t - tick))),
+                    netOut=max(0, round((net.bytes_sent - traffic.bytes_sent) / (t - tick))),
+                    uptime=int(t - started),
+                )
                 tick, traffic = t, net
                 relay.publish()
                 for p in list(relay.peers):
-                    if p.expires <= ms or ms-p.last_msg > 16000:
+                    if p.expires <= ms or ms - p.last_msg > 16000:
                         with contextlib.suppress(Exception):
                             await p.socket.close(4401 if p.expires <= ms else 4408)
             else:
                 relay.publish(False)
-            if t-last_cleanup > 3600:
+            if t - last_cleanup > 3600:
                 last_cleanup = t
                 await db.cleanup()
 
@@ -123,17 +147,25 @@ def create_app(settings=None):
     async def guard(request, call_next):
         origin = request.headers.get("origin")
         if origin and origin != cfg.origin:
-            return JSONResponse({"detail":"허용되지 않은 출처"}, 403)
+            return JSONResponse({"detail": "허용되지 않은 출처"}, 403)
         if request.method == "POST":
             length = request.headers.get("content-length", "")
             if not length.isdigit() or len(length) > 7 or int(length) > 65536:
-                return JSONResponse({"detail":"요청 크기를 확인하세요"}, 413)
+                return JSONResponse({"detail": "요청 크기를 확인하세요"}, 413)
         if not limiter.allow(("http", request.client.host), 240, 10):
-            return JSONResponse({"detail":"요청 한도 초과"}, 429)
+            return JSONResponse({"detail": "요청 한도 초과"}, 429)
         response = await call_next(request)
-        response.headers.update({"Cache-Control":"no-store", "X-Content-Type-Options":"nosniff",
-            "Referrer-Policy":"no-referrer", "X-Frame-Options":"DENY",
-            "Content-Security-Policy":"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' "+cfg.origin.replace("http", "ws", 1)+"; media-src 'self'; img-src 'self' data:; manifest-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'"})
+        response.headers.update(
+            {
+                "Cache-Control": "no-store",
+                "X-Content-Type-Options": "nosniff",
+                "Referrer-Policy": "no-referrer",
+                "X-Frame-Options": "DENY",
+                "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' "
+                + cfg.origin.replace("http", "ws", 1)
+                + "; media-src 'self'; img-src 'self' data:; manifest-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'",
+            }
+        )
         return response
 
     async def authorized(request: Request):
@@ -152,7 +184,7 @@ def create_app(settings=None):
     @app.get("/healthz")
     async def health(request: Request):
         # Both the container health check and the supervisor use loopback.
-        if request.client is None or request.client.host not in {"127.0.0.1","::1"}:
+        if request.client is None or request.client.host not in {"127.0.0.1", "::1"}:
             raise HTTPException(404)
         ok = not db.broken and not db.task.done() and all(not t.done() for t in alive)
         return JSONResponse(dict(ok=ok), status_code=200 if ok else 503)
@@ -179,8 +211,11 @@ def create_app(settings=None):
     async def me(request: Request, user=Depends(authorized)):
         relay.touch_login(digest(request.headers["authorization"][7:]))
         state = relay.state()
-        return dict(teamOnline=state["teamOnline"], active=state["active"],
-                    **{k:v for k,v in user.items() if k!="principal"})
+        return dict(
+            teamOnline=state["teamOnline"],
+            active=state["active"],
+            **{k: v for k, v in user.items() if k != "principal"}
+        )
 
     @app.post("/api/logout")
     async def logout(request: Request, user=Depends(authorized)):
@@ -193,13 +228,21 @@ def create_app(settings=None):
                 p.expires = 0
                 with contextlib.suppress(Exception):
                     await p.socket.close(4401)
-        return {"ok":True}
+        return {"ok": True}
 
     @app.get("/api/admin")
     async def dashboard(request: Request, user=Depends(admin)):
         relay.touch_login(digest(request.headers["authorization"][7:]))
-        return dict(system=system, state=relay.state(), senders=relay.senders(), metrics=relay.metrics.summary(),
-                    config=relay.config.model_dump(), onlineHistory=list(relay.survey.history), pending=relay.pending, **await db.reports())
+        return dict(
+            system=system,
+            state=relay.state(),
+            senders=relay.senders(),
+            metrics=relay.metrics.summary(),
+            config=relay.config.model_dump(),
+            onlineHistory=list(relay.survey.history),
+            pending=relay.pending,
+            **await db.reports()
+        )
 
     @app.post("/api/admin/officer")
     async def officer(data: Officer, user=Depends(admin)):
@@ -215,28 +258,30 @@ def create_app(settings=None):
                 p.expires = 0
                 with contextlib.suppress(Exception):
                     await p.socket.close(4401)
-        return dict(ok=True,code=code) if code else dict(ok=True)
+        return dict(ok=True, code=code) if code else dict(ok=True)
 
     @app.post("/api/admin/war")
     async def war(data: War, user=Depends(admin)):
         relay.new_war(data.guilds)
-        return {"ok":True}
+        return {"ok": True}
 
     @app.post("/api/admin/config")
     async def config(data: Config, user=Depends(admin)):
         relay.change_config(data)
-        return {"ok":True}
+        return {"ok": True}
 
     @app.post("/api/admin/restart")
     async def restart(user=Depends(admin)):
         if not cfg.restart or os.name != "posix":
             raise HTTPException(409, "컨테이너 환경에서만 재시작할 수 있습니다")
-        asyncio.get_running_loop().call_later(.7, os.kill, os.getpid(), signal.SIGTERM)
-        return {"ok":True}
+        asyncio.get_running_loop().call_later(0.7, os.kill, os.getpid(), signal.SIGTERM)
+        return {"ok": True}
 
     @app.websocket("/ws")
     async def stream(ws: WebSocket):
-        if ws.headers.get("origin", cfg.origin) != cfg.origin or not limiter.allow(("ws", ws.client.host), 150):
+        if ws.headers.get("origin", cfg.origin) != cfg.origin or not limiter.allow(
+            ("ws", ws.client.host), 150
+        ):
             return await ws.close(4403)
         await ws.accept()
         peer = writer = None
@@ -250,13 +295,26 @@ def create_app(settings=None):
             if not user:
                 db.log("연결 실패 · 유효한 세션 없음")
                 return await ws.close(4401)
-            if len(relay.peers) >= 300 or sum(p.token_hash == digest(login.token) for p in relay.peers) >= 10:
+            if (
+                len(relay.peers) >= 300
+                or sum(p.token_hash == digest(login.token) for p in relay.peers) >= 10
+            ):
                 return await ws.close(4429)
             peer = Peer(**user, token_hash=digest(login.token), socket=ws)
             relay.idle_logins.pop(peer.token_hash, None)
             relay.peers.add(peer)
-            peer.put(dict(type="hello", name=peer.name, role=peer.role, serverAt=now(),
-                          config=relay.config.model_dump(), history=list(relay.history), onlineHistory=list(relay.survey.history)), True)
+            peer.put(
+                dict(
+                    type="hello",
+                    name=peer.name,
+                    role=peer.role,
+                    serverAt=now(),
+                    config=relay.config.model_dump(),
+                    history=list(relay.history),
+                    onlineHistory=list(relay.survey.history),
+                ),
+                True,
+            )
             relay.set_mode(peer, login.tx, login.rx)
             writer = asyncio.create_task(peer.write())
             rate = Limit()
@@ -286,7 +344,16 @@ def create_app(settings=None):
                     elif kind in ("score", "command"):
                         event = (Command if kind == "command" else Score)(**obj)
                         reason = relay.handle(peer, event, kind == "command")
-                        peer.put(dict(type="ack", seq=event.seq, ok=not reason, reason=reason or "", serverAt=now()), kind == "command")
+                        peer.put(
+                            dict(
+                                type="ack",
+                                seq=event.seq,
+                                ok=not reason,
+                                reason=reason or "",
+                                serverAt=now(),
+                            ),
+                            kind == "command",
+                        )
                     elif kind in ("surveyStart", "surveyCancel", "surveyDone"):
                         if not rate.allow("survey", 10, 5):
                             peer.put(dict(type="survey", ok=False, reason="요청이 너무 잦습니다"))
@@ -305,7 +372,14 @@ def create_app(settings=None):
                     peer.put(dict(type="error", reason="잘못된 메시지 형식"))
                     if not rate.allow("invalid", 6, 10):
                         return await ws.close(4400)
-        except (WebSocketDisconnect, asyncio.TimeoutError, RuntimeError, ValueError, KeyError, RecursionError):
+        except (
+            WebSocketDisconnect,
+            asyncio.TimeoutError,
+            RuntimeError,
+            ValueError,
+            KeyError,
+            RecursionError,
+        ):
             with contextlib.suppress(Exception):
                 await ws.close(4401 if not peer else 4400)
         finally:
@@ -318,15 +392,15 @@ def create_app(settings=None):
 
     @app.get("/")
     async def board():
-        return FileResponse(ROOT/"web/index.html")
+        return FileResponse(ROOT / "web/index.html")
 
     @app.get("/admin")
     async def admin_page():
-        return FileResponse(ROOT/"web/admin.html")
+        return FileResponse(ROOT / "web/admin.html")
 
-    app.mount("/static", StaticFiles(directory=ROOT/"web"))
+    app.mount("/static", StaticFiles(directory=ROOT / "web"))
     if cfg.fixture:
-        folder = ROOT/"tests/ocr"
+        folder = ROOT / "tests/ocr"
         if folder.is_dir():
             app.mount("/fixture", StaticFiles(directory=folder, html=True))
     return app

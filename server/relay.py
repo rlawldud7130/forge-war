@@ -1,4 +1,5 @@
 """One single-threaded authority for the active war. No I/O on the score/command path."""
+
 import asyncio
 import json
 import time
@@ -45,10 +46,12 @@ class Peer:
     overloaded: bool = False
 
     def put(self, payload, urgent=False):
-        if len(self.queue)+len(self.urgent) >= 96:
+        if len(self.queue) + len(self.urgent) >= 96:
             self.overloaded = True
         else:
-            (self.urgent if urgent else self.queue).append(json.dumps(payload, separators=(",", ":")))
+            (self.urgent if urgent else self.queue).append(
+                json.dumps(payload, separators=(",", ":"))
+            )
         self.wake.set()
 
     async def write(self):
@@ -106,7 +109,10 @@ class Relay:
                 self.command = None
         self.score = json.loads(w["score"] or "null")
         self.last_seen = w["lastSeen"] or 0
-        rows = await self.db.read("SELECT payload FROM events WHERE war=? AND kind='score' ORDER BY rowid DESC LIMIT 360", self.war)
+        rows = await self.db.read(
+            "SELECT payload FROM events WHERE war=? AND kind='score' ORDER BY rowid DESC LIMIT 360",
+            self.war,
+        )
         for row in reversed(rows):
             s = json.loads(row["payload"])
             self.history.append([s["at"], s["left"], s["right"]])
@@ -130,7 +136,9 @@ class Relay:
             p.seen = 0
             p.last_points = ()
             p.streak = ()
-        self.db.enqueue("INSERT INTO wars(war,guilds,start) VALUES(?,?,?)", self.war, json.dumps(guilds), at)
+        self.db.enqueue(
+            "INSERT INTO wars(war,guilds,start) VALUES(?,?,?)", self.war, json.dumps(guilds), at
+        )
         self.publish()
 
     def change_config(self, config):
@@ -149,20 +157,29 @@ class Relay:
                 if other is not p and other.tx and other.token_hash == p.token_hash:
                     other.tx = False
                     other.seen = 0
-                    other.put(dict(type="error", reason="같은 계정의 다른 기기에서 송신을 시작했습니다."))
+                    other.put(
+                        dict(type="error", reason="같은 계정의 다른 기기에서 송신을 시작했습니다.")
+                    )
         if p.tx != tx:
             p.seen = 0
         p.tx, p.rx = tx, rx
         self.publish()
 
     def healthy(self, p, at):
-        return p.tx and p.seen > 0 and at-p.seen <= HEALTH_MS
+        return p.tx and p.seen > 0 and at - p.seen <= HEALTH_MS
 
     def status(self, at):
         tx = [p for p in self.peers if p.tx]
         ok = [p for p in tx if self.healthy(p, at)]
         # Observed capture-to-server time includes capture, recognition and network.
-        best = min(ok, key=lambda p: (p.delay + .08*(at-p.seen) + (1-p.confidence)*60 + .04*p.rtt, p.name), default=None)
+        best = min(
+            ok,
+            key=lambda p: (
+                p.delay + 0.08 * (at - p.seen) + (1 - p.confidence) * 60 + 0.04 * p.rtt,
+                p.name,
+            ),
+            default=None,
+        )
         return len(tx), len(ok), sum(p.rx for p in self.peers), best.name if best else None
 
     def touch_login(self, token_hash):
@@ -175,21 +192,48 @@ class Relay:
         for key in expired:
             del self.idle_logins[key]
         # Nicknames are optional and may repeat. One login can have multiple sockets.
-        return len(self.idle_logins.keys() | {p.token_hash for p in self.peers if p.expires > at and at-p.last_msg <= 16000})
+        return len(
+            self.idle_logins.keys()
+            | {p.token_hash for p in self.peers if p.expires > at and at - p.last_msg <= 16000}
+        )
 
     def state(self, at=None):
         at = at or now()
         total, active, rx, primary = self.status(at)
-        return dict(type="state", serverAt=at, war=self.war, guilds=self.guilds, score=self.score,
-                    command=self.command, active=active, total=total, receivers=rx, primary=primary,
-                    live=bool(active), lastSeen=self.last_seen or None, teamOnline=self.team_online(at),
-                    online=self.survey.latest, surveying=bool(self.survey.owner))
+        return dict(
+            type="state",
+            serverAt=at,
+            war=self.war,
+            guilds=self.guilds,
+            score=self.score,
+            command=self.command,
+            active=active,
+            total=total,
+            receivers=rx,
+            primary=primary,
+            live=bool(active),
+            lastSeen=self.last_seen or None,
+            teamOnline=self.team_online(at),
+            online=self.survey.latest,
+            surveying=bool(self.survey.owner),
+        )
 
     def senders(self):
         at = now()
-        return [dict(name=p.name, healthy=self.healthy(p, at), rtt=p.rtt, ocrMs=p.ocr, captureMs=p.cost,
-                     delayMs=round(p.delay, 1), ageMs=at-p.seen if p.seen else None,
-                     confidence=p.confidence) for p in self.peers if p.tx]
+        return [
+            dict(
+                name=p.name,
+                healthy=self.healthy(p, at),
+                rtt=p.rtt,
+                ocrMs=p.ocr,
+                captureMs=p.cost,
+                delayMs=round(p.delay, 1),
+                ageMs=at - p.seen if p.seen else None,
+                confidence=p.confidence,
+            )
+            for p in self.peers
+            if p.tx
+        ]
 
     def publish(self, force=True, urgent=False):
         s = self.state()
@@ -211,8 +255,20 @@ class Relay:
 
     def remember(self, kind, event):
         payload = json.dumps(event, separators=(",", ":"))
-        self.db.enqueue("INSERT INTO events VALUES(?,?,?,?,?)", event["id"], self.war, event["at"], kind, payload)
-        self.db.enqueue("UPDATE wars SET "+kind+"=?,lastSeen=? WHERE war=?", payload, self.last_seen, self.war)
+        self.db.enqueue(
+            "INSERT INTO events VALUES(?,?,?,?,?)",
+            event["id"],
+            self.war,
+            event["at"],
+            kind,
+            payload,
+        )
+        self.db.enqueue(
+            "UPDATE wars SET " + kind + "=?,lastSeen=? WHERE war=?",
+            payload,
+            self.last_seen,
+            self.war,
+        )
         self.events[event["id"]] = (kind, event)
         if len(self.events) > 512:
             self.events.pop(next(iter(self.events)))
@@ -236,14 +292,18 @@ class Relay:
                 p.seen = 0
                 self.publish(False)
         if reason:
-            self.db.log(p.name+" · "+reason)
-        self.metrics.add(kind+"ServerMs", (time.perf_counter()-start)*1000)
+            self.db.log(p.name + " · " + reason)
+        self.metrics.add(kind + "ServerMs", (time.perf_counter() - start) * 1000)
         return reason
 
     def order(self, p, cmd, at):
         if p.role not in ("admin", "officer"):
             return "지휘 권한이 없습니다"
-        if at-p.last_cmd < 120 or not -150 <= at-cmd.sentAt <= 2000 or cmd.sentAt < self.started-150:
+        if (
+            at - p.last_cmd < 120
+            or not -150 <= at - cmd.sentAt <= 2000
+            or cmd.sentAt < self.started - 150
+        ):
             return "만료되었거나 너무 잦은 명령"
         if cmd.sentAt <= self.last_order:
             return "이전 명령"
@@ -254,16 +314,17 @@ class Relay:
         self.command = None if cmd.action == "clear" else event
         self.publish(urgent=True)
         self.remember("command", event)
-        self.metrics.add("commandIngressMs", at-cmd.sentAt)
+        self.metrics.add("commandIngressMs", at - cmd.sentAt)
         return None
 
     def confirm(self, p, pair, at, reset):
-        self.votes = {k: v for k, v in self.votes.items() if at-v[1] <= REVIEW_MS}
+        self.votes = {k: v for k, v in self.votes.items() if at - v[1] <= REVIEW_MS}
         # Guests share one principal, so each login is a separate witness.
         self.votes[p.token_hash or p.name] = (pair, at)
         self.pending = dict(left=pair[0], right=pair[1])
-        if (sum(v[0] == pair for v in self.votes.values()) < 2 and
-                not self.settled(p, pair, at, SOLO_DROP_MS if reset else SOLO_JUMP_MS)):
+        if sum(v[0] == pair for v in self.votes.values()) < 2 and not self.settled(
+            p, pair, at, SOLO_DROP_MS if reset else SOLO_JUMP_MS
+        ):
             return False
         if reset:
             own = self.guilds[0] if self.guilds[0] != "우리 길드" else OWN_GUILD
@@ -273,15 +334,23 @@ class Relay:
     def settled(self, p, pair, at, wait):
         """A lone sender keeps reporting a consistent score and no other sender disagrees."""
         old = p.streak
-        steady = old and at-old[1] <= 1000 and all(0 <= b-a <= self.config.maxJump for a, b in zip(old[3], pair))
-        p.streak = (old[0], at, old[2]+1, pair) if steady else (at, at, 1, pair)
+        steady = (
+            old
+            and at - old[1] <= 1000
+            and all(0 <= b - a <= self.config.maxJump for a, b in zip(old[3], pair))
+        )
+        p.streak = (old[0], at, old[2] + 1, pair) if steady else (at, at, 1, pair)
         if any(o is not p and self.healthy(o, at) for o in self.peers):
             return False
-        return at-p.streak[0] >= wait and p.streak[2] >= 5
+        return at - p.streak[0] >= wait and p.streak[2] >= 5
 
     def points(self, p, s, at):
-        age = at-s.capturedAt
-        if not -120 <= age <= 1000 or s.capturedAt <= p.capture or s.capturedAt < self.started-150:
+        age = at - s.capturedAt
+        if (
+            not -120 <= age <= 1000
+            or s.capturedAt <= p.capture
+            or s.capturedAt < self.started - 150
+        ):
             return "오래된 점수 또는 기기 시각 오류"
         p.capture = s.capturedAt
         p.ocr, p.cost, p.confidence = s.ocrMs, s.captureMs, s.confidence
@@ -292,46 +361,56 @@ class Relay:
         current = (previous["left"], previous["right"]) if previous else None
         changed = pair != current
         if previous and changed:
-            delta = (s.left-current[0], s.right-current[1])
+            delta = (s.left - current[0], s.right - current[1])
             if min(delta) < 0:
-                reset = (s.left < current[0] and s.right < current[1] and
-                         max(pair) <= self.config.maxJump and max(pair) < min(current)*.1 and
-                         at-self.last_seen >= self.cfg.reset_gap*1000)
+                reset = (
+                    s.left < current[0]
+                    and s.right < current[1]
+                    and max(pair) <= self.config.maxJump
+                    and max(pair) < min(current) * 0.1
+                    and at - self.last_seen >= self.cfg.reset_gap * 1000
+                )
                 if not reset:
-                    if max(delta) < 0 and at-self.last_seen > HEALTH_MS:
+                    if max(delta) < 0 and at - self.last_seen > HEALTH_MS:
                         self.pending = dict(left=s.left, right=s.right)
                     # A wrong high reading must not block every later score.
                     if not self.settled(p, pair, at, SOLO_DROP_MS):
                         return "점수 감소, 전쟁 전환 확인 필요"
                 elif not self.confirm(p, pair, at, True):
                     return "새 전쟁 교차 확인 중"
-            elif s.capturedAt < previous["capturedAt"]-100:
+            elif s.capturedAt < previous["capturedAt"] - 100:
                 return "지난 프레임"
             elif max(delta) > self.config.maxJump:
-                if self.guard and at-self.started < 30000:
+                if self.guard and at - self.started < 30000:
                     return "이전 전쟁 점수 차단"
                 if not self.confirm(p, pair, at, False):
                     return "급격한 변화 교차 확인 중"
         delay = max(0, age)
-        p.delay = .8*p.delay + .2*delay if p.seen else delay
+        p.delay = 0.8 * p.delay + 0.2 * delay if p.seen else delay
         p.seen = self.last_seen = at
         p.last_points = pair
         p.streak = ()
         if changed:
             self.pending = None
             self.votes.clear()
-            self.score = dict(id=uid(), left=s.left, right=s.right, at=at, capturedAt=s.capturedAt, delayMs=delay)
+            self.score = dict(
+                id=uid(), left=s.left, right=s.right, at=at, capturedAt=s.capturedAt, delayMs=delay
+            )
             self.history.append([at, s.left, s.right])
             self.publish()
             self.remember("score", self.score)
             self.saved_seen = at
         else:
-            if at-self.saved_seen >= 10000:
+            if at - self.saved_seen >= 10000:
                 self.db.enqueue("UPDATE wars SET lastSeen=? WHERE war=?", at, self.war)
                 self.saved_seen = at
             self.publish(False)
-        for name, value in (("captureMs", p.cost), ("ocrMs", p.ocr), ("scoreIngressMs", delay),
-                            ("scoreUplinkMs", delay-p.ocr-p.cost)):
+        for name, value in (
+            ("captureMs", p.cost),
+            ("ocrMs", p.ocr),
+            ("scoreIngressMs", delay),
+            ("scoreUplinkMs", delay - p.ocr - p.cost),
+        ):
             self.metrics.add(name, value)
         return None
 
@@ -339,8 +418,11 @@ class Relay:
         if m.id in p.rendered or m.id not in self.events or not p.rx:
             return
         kind, event = self.events[m.id]
-        if kind != m.kind or m.at > now()+150 or not 0 <= m.at-event["at"] <= 5000:
+        if kind != m.kind or m.at > now() + 150 or not 0 <= m.at - event["at"] <= 5000:
             return
         p.rendered.append(m.id)
-        self.metrics.add(m.client+"."+kind+"DeliveryMs", m.at-event.get("capturedAt", event.get("sentAt")))
-        self.metrics.add(m.client+"."+kind+"DownlinkRenderMs", m.at-event["at"])
+        self.metrics.add(
+            m.client + "." + kind + "DeliveryMs",
+            m.at - event.get("capturedAt", event.get("sentAt")),
+        )
+        self.metrics.add(m.client + "." + kind + "DownlinkRenderMs", m.at - event["at"])
