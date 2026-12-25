@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#000000">
+  <title>Forge War · PC 송신기</title>
+  <link rel="icon" href="/static/icon-192.png">
+  <link rel="stylesheet" href="/static/sender.css?v=1">
+  <script src="/static/sender-ocr.js?v=1" defer></script>
+  <script src="/static/sender.js?v=1" defer></script>
+</head>
+<body>
+<header><a class="brand" href="/">FORGE WAR</a><span class="header-label">PC 송신기</span><a class="back" href="/">점수판</a></header>
+<main>
+  <div class="heading"><div><h1>점수 송신</h1><p>게임 화면에서 숫자만 읽어 실시간 점수판으로 보냅니다.</p></div><span id="conn" class="status">서버 연결 전</span></div>
+  <div id="unsupported" class="notice" hidden>이 브라우저에서는 화면 공유를 지원하지 않습니다. PC용 최신 Chrome 또는 Edge에서 HTTPS 주소로 접속하세요.</div>
+  <div class="layout">
+    <section class="panel preview-panel">
+      <div class="section-head"><h2>게임 창</h2><span id="size" class="muted">선택 전</span></div>
+      <div class="preview" id="preview">
+        <div id="empty" class="empty"><span class="window-icon">▣</span><strong>게임 창을 선택하세요</strong><small>에뮬레이터 또는 휴대폰 미러링 창</small></div>
+        <canvas id="frame" hidden aria-label="공유 화면과 점수 영역"></canvas>
+        <video id="video" muted playsinline></video>
+      </div>
+      <div class="controls">
+        <button id="pick" class="primary">게임 창 선택</button><button id="end" disabled>화면 공유 종료</button>
+      </div>
+      <div class="area-head"><h3>점수 인식 영역</h3><button id="auto" disabled>자동 찾기</button></div>
+      <div class="controls">
+        <button id="leftRegion" class="left" disabled>아군 영역 지정</button><button id="rightRegion" class="right" disabled>적군 영역 지정</button>
+      </div>
+      <p id="regionHint" class="muted">화면 비율이 다르면 각 버튼을 누르고 숫자 전체를 드래그하여 선택하세요.</p>
+      <label class="confirm"><input type="checkbox" id="confirm" disabled> 화면과 아래 인식 점수가 정확히 일치합니다.</label>
+    </section>
+    <section class="panel output">
+      <div class="section-head"><h2>인식 결과</h2><span id="ocr" class="status">대기</span></div>
+      <div class="scores"><div class="score ally"><span>아군</span><strong id="leftScore">—</strong></div><div class="score enemy"><span>적군</span><strong id="rightScore">—</strong></div></div>
+      <div class="metrics"><div><span>인식 신뢰도</span><b id="confidence">—</b></div><div><span>서버 응답</span><b id="rtt">—</b></div><div><span>마지막 송신</span><b id="lastAck">—</b></div></div>
+      <div id="health" class="notice" role="status" aria-live="polite">게임 창을 선택하고 점수를 확인하세요.</div>
+      <button id="start" class="primary full" disabled>실시간 송신 시작</button>
+      <button id="stop" class="danger full" disabled>송신 중지</button>
+      <a class="board-link" href="/" target="_blank" rel="noopener">점수판 새 창에서 보기 ↗</a>
+      <div class="guide"><h3>사용하기 전에</h3><ol><li>게임의 전쟁 점수 화면을 열어 둡니다.</li><li>게임 창만 공유하고 양쪽 숫자가 맞는지 확인합니다.</li><li>송신 시작 후 초록색 상태가 켜지는지 확인합니다.</li></ol><p>게임 이외 화면으로 이동하거나 창을 최소화할 때는 송신을 중지하세요. 브라우저와 게임 창을 표시한 상태로 유지하세요.</p><p>화면은 PC에서만 처리합니다. 서버에는 숫자와 전송 상태만 전달합니다.</p></div>
+    </section>
+  </div>
+</main>
+</body>
+</html>

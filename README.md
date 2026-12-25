@@ -57,6 +57,14 @@ flowchart LR
 | [`ScoreRecognizer.kt`](android/app/src/main/java/kr/forgewar/app/ScoreRecognizer.kt) | 점수 숫자 인식 |
 | [`RosterScanner.kt`](android/app/src/main/java/kr/forgewar/app/RosterScanner.kt) | 적 명단 집계 |
 
+## PC 송신기 (브라우저)
+
+- 운영 점수판 메뉴에서 **PC 송신기**를 열거나 `/static/sender.html`로 접속합니다. 최신 PC Chrome/Edge 및 HTTPS를 사용하세요.
+- 에뮬레이터나 휴대폰 미러링 게임 창을 공유하고 두 점수를 확인합니다. 필요하면 각각의 영역을 드래그 지정합니다.
+- 점수가 일치하는지 확인한 다음 송신을 시작합니다. 게임 창을 최소화하지 말고 송신 탭을 표시해 두세요. 화면을 잃거나 연결이 끊기면 다시 확인 후 시작해야 합니다.
+- 게임 조작은 하지 않으며 화면은 브라우저에서만 처리합니다. 이번 PC 버전은 점수 송신만 지원합니다. 적 명단 자동 집계와 지휘 기능은 안드로이드 앱을 이용하세요.
+- 자세한 내용: [PC 송신기](docs/PC-sender.md).
+
 ## PC에서 실행해 보기
 
 Python 3.12가 필요합니다. 휴대폰이나 게임 없이 모의 점수로 화면을 볼 수 있습니다.
@@ -100,3 +108,4 @@ Android Studio와 Android SDK 36이 필요합니다.
 - 점수판 주소를 아는 사람은 누구나 점수를 보고 보낼 수 있습니다. 지시는 간부만 보낼 수 있습니다.
 - 휴대폰 기종과 화면 비율에 따라 인식이 다를 수 있습니다. 명단 집계는 다양한 기기에서 충분히 확인하지 못했습니다.
 - 접속코드와 서명 키 같은 비밀 값은 이 저장소에 없습니다.
+
