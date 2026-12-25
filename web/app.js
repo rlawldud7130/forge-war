@@ -1,14 +1,15 @@
 (() => {
   'use strict';
   const $ = (id) => document.getElementById(id),
-    tokenKey = 'forgewar.guest',
+    phone = document.body.classList.contains('iphone'),
+    tokenKey = phone ? 'forgewar.iphone.guest' : 'forgewar.guest',
     adminKey = 'forgewar.admin';
   // Never inherit admin credentials in a frame. Keep its guest token in memory.
   const embedded = window.self !== window.top;
   function savedToken() {
     if (embedded) return '';
     try {
-      return sessionStorage.getItem(adminKey) || localStorage.getItem(tokenKey) || '';
+      return (!phone && sessionStorage.getItem(adminKey)) || localStorage.getItem(tokenKey) || '';
     } catch {
       return '';
     }
@@ -84,7 +85,7 @@
     token = '';
     if (embedded) return;
     try {
-      if (sessionStorage.getItem(adminKey) === previous) sessionStorage.removeItem(adminKey);
+      if (!phone && sessionStorage.getItem(adminKey) === previous) sessionStorage.removeItem(adminKey);
       else if (localStorage.getItem(tokenKey) === previous) localStorage.removeItem(tokenKey);
       token = localStorage.getItem(tokenKey) || '';
     } catch {}
@@ -113,7 +114,7 @@
     }
   }
   function account() {
-    const admin = !embedded && me?.role === 'admin';
+    const admin = !phone && !embedded && me?.role === 'admin';
     $('adminLink').classList.toggle('hidden', !admin);
     $('logoutBtn').classList.toggle('hidden', !admin);
   }
@@ -402,6 +403,11 @@
     $('onlineChartEmpty').classList.toggle('hidden', onlineSamples.length > 0);
   }
   // Keep labels readable at phone/desktop sizes and avoid collisions in tiny overlays.
+  function chartPalette() {
+    const white = typeof document !== 'undefined' && document.body.classList.contains('iphone');
+    return white ? {grid:'#dce3ed',label:'#475569',time:'#475569',dot:'#ffffff',left:'#1456d9',right:'#c92543',latest:'#167347'}
+      : {grid:'#414141',label:'#e1e1e1',time:'#d0d0d0',dot:'#101010',left:'#60e4eb',right:'#ff616b',latest:'#b5f782'};
+  }
   function chartStyle(w, h, score) {
     const tiny = w < 190 || h < 68, small = w < 320 || h < 100;
     const font = tiny ? 9 : small ? 11 : 12;
@@ -418,9 +424,9 @@
     ctx.setLineDash([]);
     for (const v of ticks) {
       const y = yFor(v);
-      ctx.strokeStyle = '#414141';
+      ctx.strokeStyle = chartPalette().grid;
       ctx.beginPath(); ctx.moveTo(p.l, y); ctx.lineTo(w - p.r, y); ctx.stroke();
-      ctx.fillStyle = '#e1e1e1';
+      ctx.fillStyle = chartPalette().label;
       ctx.fillText(format(v), p.l - 6, y);
     }
   }
@@ -431,7 +437,7 @@
     });
     ctx.font = '600 ' + style.font + 'px system-ui,sans-serif';
     ctx.textBaseline = 'bottom';
-    ctx.fillStyle = '#d0d0d0';
+    ctx.fillStyle = chartPalette().time;
     ctx.textAlign = 'left'; ctx.fillText(format(first), style.p.l, h - 2);
     if (first === last) return;
     ctx.textAlign = 'right'; ctx.fillText(format(last), w - style.p.r, h - 2);
@@ -439,7 +445,7 @@
   function chartDot(ctx, x, y, radius, color) {
     ctx.beginPath(); ctx.arc(x, y, radius, 0, Math.PI * 2);
     ctx.fillStyle = color; ctx.fill();
-    ctx.strokeStyle = '#101010'; ctx.lineWidth = 1.5; ctx.stroke();
+    ctx.strokeStyle = chartPalette().dot; ctx.lineWidth = 1.5; ctx.stroke();
   }
   function drawOnlineChart() {
     const c = $('onlineChart');
@@ -466,7 +472,7 @@
     for (let i = 1; i < data.length; i++) {
       const a = data[i-1], b = data[i], current = i === data.length-1 && onlineView?.current;
       ctx.beginPath(); ctx.moveTo(xx(a.at), yy(a.online)); ctx.lineTo(xx(b.at), yy(b.online));
-      ctx.strokeStyle = current ? '#b5f782' : '#60e4eb';
+      ctx.strokeStyle = current ? chartPalette().latest : chartPalette().left;
       ctx.lineWidth = style.stroke;
       ctx.setLineDash(b.at-a.at > 120000 ? [5, 5] : []);
       ctx.stroke();
@@ -475,7 +481,7 @@
     data.forEach((d,i) => {
       const latest = i === data.length-1;
       chartDot(ctx, xx(d.at), yy(d.online), latest ? (style.tiny ? 3 : 5) : (style.tiny ? 2 : 3),
-        latest && onlineView?.current ? '#b5f782' : '#60e4eb');
+        latest && onlineView?.current ? chartPalette().latest : chartPalette().left);
     });
     chartTimeLabels(ctx, w, h, style, x0, x1);
   }
@@ -551,7 +557,7 @@
     chartGrid(ctx,w,style,Array.from({length:count},(_,i)=>max-(max-min)*i/(count-1)),y,shortNumber);
     const first = chart[0].at, last = chart.at(-1).at, span = last-first;
     const x = (i) => pad.l + (w-pad.l-pad.r) * (span > 0 ? (chart[i].at-first)/span : chart.length < 2 ? .5 : i/(chart.length-1));
-    for (const [key, color] of [['left','#60e4eb'],['right','#ff616b']]) {
+    for (const [key, color] of [['left',chartPalette().left],['right',chartPalette().right]]) {
       const trail = chart.map((v,i)=>[x(i),y(v[key])]);
       ctx.lineJoin='round'; ctx.lineCap='round'; ctx.setLineDash([]);
       ctx.beginPath(); trail.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));
@@ -596,7 +602,7 @@
   tickClock();
   setInterval(renderOnlineSummary, 1000);
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && token && !ws) connect();
+    if (document.visibilityState === 'visible' && token && (!ws || (phone && ws.readyState !== 1))) connect();
   });
   $('logoutBtn').addEventListener('click', async () => {
     disconnect();
@@ -679,3 +685,4 @@
   }, 1000);
   enter();
 })();
+

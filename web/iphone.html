@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="ko" >
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="theme-color" content="#ffffff" />
+    <meta name="description" content="포지마스터 점수 및 적 온라인 현황" />
+    <title>Forge War · iPhone</title>
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="Forge War" />
+    <link rel="manifest" href="/static/iphone-manifest.json" />
+    <link rel="icon" href="/static/iphone-icon.png" />
+    <link rel="apple-touch-icon" href="/static/iphone-touch.png" />
+    <link rel="stylesheet" href="/static/iphone.css?v=1" />
+    <script src="/static/app.js?v=iphone1" defer></script>
+  </head>
+  <body class="iphone">
+    <div class="shell">
+      <header class="topbar">
+        <h1 class="board-brand">FORGE WAR</h1>
+        <div class="connection">
+          <span id="connDot" class="dot"></span><span id="connText">연결 중</span>
+        </div>
+        <nav class="quick-actions" aria-label="빠른 기능">
+          <button id="soundBtn" class="quick-btn" type="button" aria-label="명령 알림음 켜기">
+            ♫</button
+          ><button
+            id="menuBtn"
+            class="quick-btn"
+            type="button"
+            aria-expanded="false"
+            aria-controls="quickMenu"
+            aria-label="메뉴"
+          >
+            ⋯
+          </button>
+          <div id="quickMenu" class="quick-menu hidden">
+            <a id="adminLink" class="hidden" href="/admin">관리자 메뉴</a
+            ><button id="logoutBtn" class="hidden" type="button">관리자 로그아웃</button
+            ><button id="installBtn" class="hidden" type="button">주소창 없이 쓰기</button
+            ><a href="/">OLED 점수판</a><button id="reloadBtn" type="button">새로고침</button>
+          </div>
+        </nav>
+      </header>
+      <main>
+        <div class="page-heading"><h2>클랜전 점수판</h2><span>수신 전용</span></div>
+        <section id="dashboard" class="dashboard" aria-label="실시간 점수판">
+          <section id="commandBanner" class="command-banner command-none" aria-live="assertive">
+            <span class="command-icon" aria-hidden="true">⌁</span>
+            <div class="command-copy">
+              <strong id="commandText">현재 지휘 명령 없음</strong
+              ><span id="commandMeta">간부 명령 대기</span>
+            </div>
+            <time id="clock" class="clock mono" aria-hidden="true"
+              ><span id="clockHour"></span><span id="clockRest">--:--.---</span></time
+            >
+            <span class="command-pulse" aria-hidden="true"></span>
+          </section>
+          <section class="score-panel panel" aria-label="점수">
+            <div class="war-bar">
+              <i id="barLeft" class="bar-fill"></i
+              ><strong id="scoreLeft" class="score-number mono" aria-label="아군 점수">—</strong
+              ><strong id="scoreGap" class="gap mono" aria-label="점수 격차">—</strong
+              ><strong id="scoreRight" class="score-number mono" aria-label="적 점수">—</strong>
+            </div>
+            <span id="liveText" class="connection-error hidden"
+              ><i id="liveDot" class="dot"></i>연결 끊김</span
+            >
+          </section>
+          <section class="people" aria-label="온라인 인원">
+            <div class="panel people-us">
+              <span>아군 온라인<small>현재 접속</small></span
+              ><strong id="teamOnline" class="mono">—</strong>
+            </div>
+            <div class="panel people-them">
+              <span>적 온라인<small id="enemySeen"></small></span
+              ><strong id="enemyOnline" class="mono">—</strong>
+            </div>
+          </section>
+          <details id="onlinePanel" class="online-card panel">
+            <summary class="online-summary">
+              <span class="online-summary-title"><b>적 온라인 변화</b></span
+              ><strong id="onlineCount" class="mono">— / —</strong
+              ><span id="onlineStatus" class="online-status">미조사</span
+              ><span class="online-chevron" aria-hidden="true">⌄</span
+              ><small id="onlineAge">조사 결과 없음</small>
+            </summary>
+            <div class="online-details">
+              <div class="online-chart-wrap">
+                <canvas
+                  id="onlineChart"
+                  role="img"
+                  aria-label="시각별 적 온라인 인원 변화 그래프"
+                ></canvas>
+                <div id="onlineChartEmpty" class="chart-empty">조사 기록 없음</div>
+              </div>
+              <div class="online-legend">
+                <span><i></i>최근 조사</span><span class="online-old-legend"><i></i>이전 결과</span>
+              </div>
+              <ol id="onlineHistoryText" class="sr-only" aria-label="최근 적 온라인 조사 기록"></ol>
+            </div>
+          </details>
+          <div class="compact-metrics" aria-label="송신 상태">
+            <span>송신자 <b id="activeCount">—</b></span
+            ><span id="compactLatency">지연 — ms</span><span id="scoreAge">점수 —</span>
+          </div>
+          <details id="scoreTrend" class="trend-panel panel">
+            <summary>
+              점수 흐름 <span class="score-legend" aria-hidden="true"><span><i></i>아군</span><span><i></i>적군</span></span> <span id="chartCount" class="subtle">기록 없음</span
+              ><span class="online-chevron" aria-hidden="true">⌄</span>
+            </summary>
+            <div class="score-chart-wrap">
+              <canvas
+                id="scoreChart"
+                role="img"
+                aria-label="파란색 아군 선과 붉은색 적군 선으로 표시한 점수 변화"
+              ></canvas>
+              <div id="chartEmpty" class="chart-empty">점수 기록 없음</div>
+            </div>
+          </details>
+        </section>
+        <details class="install-help">
+          <summary>아이폰 홈 화면에 추가</summary>
+          <p>Safari 공유 메뉴에서 홈 화면에 추가를 선택하고 웹 앱으로 열기를 켜세요. 이 버전은 실시간 점수 수신용입니다. 게임 화면 송신에는 별도 iOS 네이티브 앱이 필요합니다.</p>
+        </details>
+      </main>
+      <div id="toast" class="toast" role="status" aria-live="polite"></div>
+    </div>
+  </body>
+</html>
+
+

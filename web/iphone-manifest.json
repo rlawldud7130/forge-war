@@ -1,0 +1,14 @@
+{
+  "id": "/static/iphone.html",
+  "name": "Forge War",
+  "short_name": "Forge War",
+  "start_url": "/static/iphone.html",
+  "scope": "/static/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#ffffff",
+  "lang": "ko",
+  "icons": [
+    {"src": "/static/iphone-icon.png", "sizes": "1024x1024", "type": "image/png", "purpose": "any"}
+  ]
+}
