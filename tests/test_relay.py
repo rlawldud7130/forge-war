@@ -1,5 +1,7 @@
 import asyncio
 import json
+import time
+from contextlib import contextmanager
 import pytest
 from starlette.websockets import WebSocketDisconnect
 from pydantic import ValidationError
@@ -122,6 +124,43 @@ def auth(client, name, code=None):
     return result.json()["token"]
 
 
+@contextmanager
+def settled_websocket(client, path, **kwargs):
+    """Let the application finish its disconnect cleanup before TestClient cancels its task."""
+    relay = client.app.state.relay
+    with client.websocket_connect(path, **kwargs) as sock:
+        peer = None
+        original_send = sock.send_json
+
+        def send_json(message, *args, **options):
+            nonlocal peer
+            before = set(relay.peers)
+            original_send(message, *args, **options)
+            if message.get("type") == "auth":
+                # These sessions authenticate one at a time, even when nested.
+                deadline = time.monotonic() + 2
+                while peer is None:
+                    added = set(relay.peers) - before
+                    if added:
+                        assert len(added) == 1
+                        peer = next(iter(added))
+                    elif time.monotonic() >= deadline:
+                        pytest.fail("WebSocket peer did not authenticate")
+                    else:
+                        time.sleep(0.01)
+
+        sock.send_json = send_json
+        try:
+            yield sock
+        finally:
+            sock.close()
+            deadline = time.monotonic() + 2
+            while peer is not None and peer in relay.peers:
+                if time.monotonic() >= deadline:
+                    pytest.fail("WebSocket peer was not released after disconnect")
+                time.sleep(0.01)
+
+
 def ws_login(sock, token):
     sock.send_json(dict(type="auth", token=token, tx=True, rx=True))
     return wait_message(sock, "hello")
@@ -143,7 +182,7 @@ def test_roles_survey_and_record_isolation(tmp_path):
             ).status_code
             == 403
         )
-        with client.websocket_connect("/ws") as a, client.websocket_connect("/ws") as b:
+        with settled_websocket(client, "/ws") as a, settled_websocket(client, "/ws") as b:
             ws_login(a, token)
             ws_login(b, member)
             start = dict(type="surveyStart", war=1)
@@ -172,7 +211,7 @@ def test_roles_survey_and_record_isolation(tmp_path):
                 client.post("/api/login", json=dict(name="ranger", code="wrong")).status_code == 401
             )
             member = auth(client, "any nick", code)
-        with client.websocket_connect("/ws") as a, client.websocket_connect("/ws") as b:
+        with settled_websocket(client, "/ws") as a, settled_websocket(client, "/ws") as b:
             ws_login(a, token)
             ws_login(b, member)
             b.send_json(start)
@@ -206,11 +245,11 @@ def test_roles_survey_and_record_isolation(tmp_path):
             assert client.post("/api/login", json=dict(name="ranger", code=code)).status_code == 401
             change("member")
             member = auth(client, "ranger")
-        with client.websocket_connect("/ws") as b:
+        with settled_websocket(client, "/ws") as b:
             ws_login(b, member)
             b.send_json(dict(type="command", action="hold", seq=1, sentAt=now()))
             assert not wait_message(b, "ack")["ok"]
-            with client.websocket_connect("/ws") as c:
+            with settled_websocket(client, "/ws") as c:
                 assert ws_login(c, member)["onlineHistory"] == [[valid["completedAt"], 5, 50]]
                 assert wait_message(c, "state")["command"]["action"] == "fire"
             bad_roi = {**Config().model_dump(), "left": [0.99, 0.1, 0.2, 0.2]}
@@ -268,12 +307,12 @@ def test_only_public_board_allows_clan_manager_frame(tmp_path):
             assert response.headers["content-security-policy"] == policy.replace(parent, "'none'")
             assert "access-control-allow-origin" not in response.headers
         with pytest.raises(WebSocketDisconnect) as closed:
-            with client.websocket_connect("/ws", headers={"Origin": parent}):
+            with settled_websocket(client, "/ws", headers={"Origin": parent}):
                 pytest.fail("Parent site must not connect directly")
         assert closed.value.code == 4403
         guest = client.post("/api/guest", json={}, headers={"Origin": cfg.origin})
         assert guest.headers["x-frame-options"] == "DENY"
-        with client.websocket_connect("/ws", headers={"Origin": cfg.origin}) as ws:
+        with settled_websocket(client, "/ws", headers={"Origin": cfg.origin}) as ws:
             ws.send_json(dict(type="auth", token=guest.json()["token"], tx=False, rx=True))
             assert ws.receive_json()["role"] == "member"
             state = ws.receive_json()
@@ -300,7 +339,7 @@ def test_external_web_origin(tmp_path):
             ).status_code
             == 403
         )
-        with client.websocket_connect("/ws", headers={"Origin": url}) as sock:
+        with settled_websocket(client, "/ws", headers={"Origin": url}) as sock:
             assert ws_login(sock, token)["role"] == "member"
 
 
@@ -314,7 +353,7 @@ def test_live_logins_deduplicate_connections_and_remove_pip(tmp_path):
 
         a, b = login(), login()
         assert relay.state()["teamOnline"] == 2
-        with c.websocket_connect("/ws") as first, c.websocket_connect("/ws") as other:
+        with settled_websocket(c, "/ws") as first, settled_websocket(c, "/ws") as other:
             for ws in [first, other]:
                 ws.send_json(dict(type="auth", token=a, rx=True))
                 assert ws.receive_json()["config"]["markers"] == []
@@ -359,7 +398,7 @@ def test_guest_access_and_officer_labels(tmp_path):
         for body in ({"code": code}, {"code": code, "name": "길드원"}):
             officer = c.post("/api/login", json=body).json()
             assert officer["role"] == "officer" and officer["name"] == "철수"
-        with c.websocket_connect("/ws") as guest, c.websocket_connect("/ws") as chief:
+        with settled_websocket(c, "/ws") as guest, settled_websocket(c, "/ws") as chief:
             ws_login(guest, a["token"])
             ws_login(chief, officer["token"])
             guest.send_json(dict(type="command", action="fire", seq=1, sentAt=now()))
@@ -371,7 +410,7 @@ def test_guest_access_and_officer_labels(tmp_path):
 def test_any_sender_reports_the_scrolled_roster(tmp_path):
     with TestClient(create_app(params(tmp_path))) as c:
         token = c.post("/api/guest", json={}).json()["token"]
-        with c.websocket_connect("/ws") as ws:
+        with settled_websocket(c, "/ws") as ws:
             ws_login(ws, token)
 
             def send(**change):
@@ -482,3 +521,4 @@ async def test_clear_returns_to_normal_and_survives_restart(tmp_path):
         assert not order(chief, "hold", stamp + 3) and r.command["action"] == "hold"
     finally:
         await db.close()
+

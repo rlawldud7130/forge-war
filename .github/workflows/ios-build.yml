@@ -1,0 +1,32 @@
+name: iPhone build (unsigned)
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['ios/**', '.github/workflows/ios-build.yml']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check iOS SDK
+        run: |
+          # Select an installed Xcode with an iOS 27 SDK if the runner default is older.
+          for app in /Applications/Xcode*.app; do
+            [ -d "$app" ] || continue
+            version=$(DEVELOPER_DIR="$app/Contents/Developer" xcrun --sdk iphoneos --show-sdk-version 2>/dev/null || true)
+            if [ -n "$version" ] && [ "${version%%.*}" -ge 27 ]; then
+              export DEVELOPER_DIR="$app/Contents/Developer"
+              echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
+              break
+            fi
+          done
+          xcodebuild -version
+          xcodebuild -showsdks
+          SDK=$(xcrun --sdk iphoneos --show-sdk-version)
+          test "${SDK%%.*}" -ge 27 || { echo "iOS 27 SDK required"; exit 1; }
+      - name: Compile unsigned iPhone app
+        run: xcodebuild -project ios/ForgeWar.xcodeproj -scheme ForgeWar -configuration Debug -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build-ios CODE_SIGNING_ALLOWED=NO build

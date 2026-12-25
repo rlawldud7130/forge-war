@@ -40,6 +40,7 @@ flowchart LR
 | 위치 | 내용 |
 |---|---|
 | [`android/`](android) | 안드로이드 앱 (Kotlin, Android 8 이상) |
+| [`ios/`](ios) | iPhone 앱 개발 버전 (SwiftUI, iOS 27 이상, 화이트 테마) |
 | [`server/`](server) | 중계 서버 (Python 3.12, FastAPI, SQLite) |
 | [`web/`](web) | 점수판과 관리 화면 (빌드 과정이 없는 HTML, CSS, JavaScript) |
 | [`tests/`](tests) | 서버 시험과 모의 점수판 |
@@ -83,6 +84,10 @@ python -m tests.preview
 python -m pytest -q
 python -m server.check
 ```
+
+## 아이폰 앱 (개발 버전)
+
+화이트 테마의 점수판 및 송신기 소스는 [`ios/`](ios)에 있습니다. [Xcode 빌드 및 실기기 검증 안내](ios/README.md)를 확인하세요. 서명된 설치본은 아직 제공하지 않습니다.
 
 ## 앱 빌드
 
