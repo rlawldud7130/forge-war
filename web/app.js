@@ -401,74 +401,83 @@
         .join('');
     $('onlineChartEmpty').classList.toggle('hidden', onlineSamples.length > 0);
   }
+  // Keep labels readable at phone/desktop sizes and avoid collisions in tiny overlays.
+  function chartStyle(w, h, score) {
+    const tiny = w < 190 || h < 68, small = w < 320 || h < 100;
+    const font = tiny ? 9 : small ? 11 : 12;
+    return { font, tiny, small, stroke: tiny ? 1.7 : small ? 2.5 : 3,
+      p: { l: score ? (tiny ? 34 : small ? 42 : 50) : (tiny ? 20 : 30),
+        r: tiny ? 6 : 10, t: tiny ? 7 : 12, b: tiny ? 8 : font + 14 } };
+  }
+  function chartGrid(ctx, w, style, ticks, yFor, format) {
+    const { p, font } = style;
+    ctx.font = '600 ' + font + 'px system-ui,sans-serif';
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'middle';
+    ctx.lineWidth = 1;
+    ctx.setLineDash([]);
+    for (const v of ticks) {
+      const y = yFor(v);
+      ctx.strokeStyle = '#414141';
+      ctx.beginPath(); ctx.moveTo(p.l, y); ctx.lineTo(w - p.r, y); ctx.stroke();
+      ctx.fillStyle = '#e1e1e1';
+      ctx.fillText(format(v), p.l - 6, y);
+    }
+  }
+  function chartTimeLabels(ctx, w, h, style, first, last) {
+    if (style.tiny || !Number.isFinite(first) || !Number.isFinite(last)) return;
+    const format = (at) => new Date(at).toLocaleTimeString('ko-KR', {
+      hour: '2-digit', minute: '2-digit', hour12: false
+    });
+    ctx.font = '600 ' + style.font + 'px system-ui,sans-serif';
+    ctx.textBaseline = 'bottom';
+    ctx.fillStyle = '#d0d0d0';
+    ctx.textAlign = 'left'; ctx.fillText(format(first), style.p.l, h - 2);
+    if (first === last) return;
+    ctx.textAlign = 'right'; ctx.fillText(format(last), w - style.p.r, h - 2);
+  }
+  function chartDot(ctx, x, y, radius, color) {
+    ctx.beginPath(); ctx.arc(x, y, radius, 0, Math.PI * 2);
+    ctx.fillStyle = color; ctx.fill();
+    ctx.strokeStyle = '#101010'; ctx.lineWidth = 1.5; ctx.stroke();
+  }
   function drawOnlineChart() {
     const c = $('onlineChart');
     if (!c || !$('onlinePanel').open) return;
-    const ctx = c.getContext('2d'),
-      r = c.getBoundingClientRect(),
-      dpr = Math.min(devicePixelRatio || 1, 2);
+    const ctx = c.getContext('2d'), r = c.getBoundingClientRect(),
+      dpr = Math.min(devicePixelRatio || 1, 3);
     if (!r.width || !r.height) return;
     c.width = Math.round(r.width * dpr);
     c.height = Math.round(r.height * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const w = r.width,
-      h = r.height,
-      p = { l: 26, r: 5, t: 8, b: 18 };
+    const w = r.width, h = r.height, style = chartStyle(w, h, false), p = style.p;
     ctx.clearRect(0, 0, w, h);
     const data = onlineSamples.slice(-60);
-    if (!data.length) return;
-    const ymax = Math.max(1, ...data.map((x) => x.online)),
-      x0 = data[0].at,
-      x1 = data.at(-1).at,
-      span = Math.max(1, x1 - x0),
-      xx = (t) => p.l + (w - p.l - p.r) * (data.length < 2 ? 0.5 : (t - x0) / span),
-      yy = (n) => p.t + (h - p.t - p.b) * (1 - n / ymax);
-    ctx.font = '9px monospace';
-    ctx.textBaseline = 'middle';
-    for (let i = 0; i < 3; i++) {
-      const value = ymax * (1 - i / 2),
-        y = yy(value);
-      ctx.strokeStyle = '#ffffff0e';
-      ctx.beginPath();
-      ctx.moveTo(p.l, y);
-      ctx.lineTo(w - p.r, y);
-      ctx.stroke();
-      ctx.fillStyle = '#a1a1a1';
-      ctx.textAlign = 'left';
-      ctx.fillText(String(Math.round(value)), 2, y);
-    }
+    if (!data.length || w <= p.l + p.r || h <= p.t + p.b) return;
+    const top = Math.max(1, ...data.map(x => x.online)),
+      step = Math.max(1, Math.ceil(top / (style.tiny ? 2 : 3))),
+      ymax = step * Math.ceil(top / step),
+      ticks = Array.from({length: ymax / step + 1}, (_, i) => ymax - i * step),
+      x0 = data[0].at, x1 = data.at(-1).at, span = Math.max(1, x1 - x0),
+      xx = t => p.l + (w-p.l-p.r) * (x1 === x0 ? .5 : (t-x0)/span),
+      yy = n => p.t + (h-p.t-p.b) * (1 - n/ymax);
+    chartGrid(ctx, w, style, ticks, yy, String);
+    ctx.lineJoin = 'round'; ctx.lineCap = 'round';
     for (let i = 1; i < data.length; i++) {
-      const a = data[i - 1],
-        b = data[i];
-      ctx.beginPath();
-      ctx.moveTo(xx(a.at), yy(a.online));
-      ctx.lineTo(xx(b.at), yy(b.online));
-      ctx.strokeStyle = b === data.at(-1) && onlineView?.current ? '#adf274' : '#60e4eb';
-      ctx.lineWidth = 1.8;
-      ctx.setLineDash(b.at - a.at > 120000 ? [4, 4] : []);
+      const a = data[i-1], b = data[i], current = i === data.length-1 && onlineView?.current;
+      ctx.beginPath(); ctx.moveTo(xx(a.at), yy(a.online)); ctx.lineTo(xx(b.at), yy(b.online));
+      ctx.strokeStyle = current ? '#b5f782' : '#60e4eb';
+      ctx.lineWidth = style.stroke;
+      ctx.setLineDash(b.at-a.at > 120000 ? [5, 5] : []);
       ctx.stroke();
     }
     ctx.setLineDash([]);
-    for (const [i, d] of data.entries()) {
-      ctx.beginPath();
-      ctx.arc(xx(d.at), yy(d.online), i === data.length - 1 ? 3 : 1.8, 0, Math.PI * 2);
-      ctx.fillStyle = i === data.length - 1 && !onlineView?.current ? '#60e4eb' : '#adf274';
-      ctx.fill();
-    }
-    ctx.fillStyle = '#a1a1a1';
-    ctx.font = '8px monospace';
-    ctx.textAlign = 'left';
-    ctx.fillText(
-      new Date(x0).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' }),
-      p.l,
-      h - 7,
-    );
-    ctx.textAlign = 'right';
-    ctx.fillText(
-      new Date(x1).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' }),
-      w - p.r,
-      h - 7,
-    );
+    data.forEach((d,i) => {
+      const latest = i === data.length-1;
+      chartDot(ctx, xx(d.at), yy(d.online), latest ? (style.tiny ? 3 : 5) : (style.tiny ? 2 : 3),
+        latest && onlineView?.current ? '#b5f782' : '#60e4eb');
+    });
+    chartTimeLabels(ctx, w, h, style, x0, x1);
   }
   function ago(t, now) {
     if (!t) return '—';
@@ -525,71 +534,40 @@
     });
   }
   function drawChart() {
-    const c = $('scoreChart'),
-      ctx = c?.getContext('2d');
+    const c = $('scoreChart'), ctx = c?.getContext('2d');
     if (!ctx) return;
-    const rect = c.getBoundingClientRect(),
-      dpr = Math.min(devicePixelRatio || 1, 2);
+    const rect = c.getBoundingClientRect(), dpr = Math.min(devicePixelRatio || 1, 3);
     if (!rect.width || !rect.height) return;
     c.width = Math.round(rect.width * dpr);
     c.height = Math.round(rect.height * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const w = rect.width,
-      h = rect.height,
-      pad = { l: 25, r: 5, t: 5, b: 15 };
+    const w = rect.width, h = rect.height, style = chartStyle(w, h, true), pad = style.p;
     ctx.clearRect(0, 0, w, h);
-    ctx.font = '9px "DM Mono",monospace';
-    ctx.textBaseline = 'middle';
-    if (!chart.length) return;
-    const vals = chart.flatMap((v) => [v.left, v.right]),
-      lo = Math.min(...vals),
-      hi = Math.max(...vals),
-      range = Math.max(1, hi - lo),
-      margin = range * 0.15,
-      min = lo - margin,
-      max = hi + margin;
-    for (let i = 0; i < 3; i++) {
-      const y = pad.t + ((h - pad.t - pad.b) * i) / 2;
-      ctx.strokeStyle = '#ffffff0d';
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(pad.l, y);
-      ctx.lineTo(w - pad.r, y);
-      ctx.stroke();
-      ctx.fillStyle = '#a1a1a1';
-      ctx.textAlign = 'left';
-      ctx.fillText(shortNumber(max - ((max - min) * i) / 2), 1, y);
+    if (!chart.length || w <= pad.l + pad.r || h <= pad.t + pad.b) return;
+    const vals = chart.flatMap(v => [v.left, v.right]), lo = Math.min(...vals), hi = Math.max(...vals),
+      range = Math.max(1, hi - lo), min = Math.max(0, lo - range*.12), max = hi + range*.12;
+    const y = v => pad.t + (h-pad.t-pad.b) * (max-v) / Math.max(1,max-min);
+    const count = style.tiny ? 2 : 3;
+    chartGrid(ctx,w,style,Array.from({length:count},(_,i)=>max-(max-min)*i/(count-1)),y,shortNumber);
+    const first = chart[0].at, last = chart.at(-1).at, span = last-first;
+    const x = (i) => pad.l + (w-pad.l-pad.r) * (span > 0 ? (chart[i].at-first)/span : chart.length < 2 ? .5 : i/(chart.length-1));
+    for (const [key, color] of [['left','#60e4eb'],['right','#ff616b']]) {
+      const trail = chart.map((v,i)=>[x(i),y(v[key])]);
+      ctx.lineJoin='round'; ctx.lineCap='round'; ctx.setLineDash([]);
+      ctx.beginPath(); trail.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));
+      ctx.strokeStyle=color; ctx.lineWidth=style.stroke; ctx.stroke();
+      const [lx,ly]=trail.at(-1); chartDot(ctx,lx,ly,style.tiny?3:4.5,color);
     }
-    const x = (i) =>
-      pad.l + (w - pad.l - pad.r) * (chart.length < 2 ? 0.5 : i / (chart.length - 1));
-    const y = (v) => pad.t + ((h - pad.t - pad.b) * (max - v)) / (max - min);
-    for (const [key, color] of [
-      ['left', '#60e4eb'],
-      ['right', '#ff616b'],
-    ]) {
-      ctx.beginPath();
-      chart.forEach((item, i) =>
-        i ? ctx.lineTo(x(i), y(item[key])) : ctx.moveTo(x(i), y(item[key])),
-      );
-      ctx.strokeStyle = color;
-      ctx.lineWidth = 1.8;
-      ctx.lineJoin = 'round';
-      ctx.lineCap = 'round';
-      ctx.stroke();
-      if (chart.length < 2) {
-        ctx.beginPath();
-        ctx.arc(x(0), y(chart[0][key]), 2.5, 0, Math.PI * 2);
-        ctx.fillStyle = color;
-        ctx.fill();
-      }
-    }
+    chartTimeLabels(ctx,w,h,style,first,last);
   }
   function shortNumber(v) {
     const n = Math.round(v);
-    return Math.abs(n) >= 1e6
-      ? (n / 1e6).toFixed(1) + 'm'
+    return Math.abs(n) >= 1e9
+      ? (n / 1e9).toFixed(1) + 'B'
+      : Math.abs(n) >= 1e6
+      ? (n / 1e6).toFixed(1) + 'M'
       : Math.abs(n) >= 1e3
-        ? (n / 1e3).toFixed(1) + 'k'
+        ? (n / 1e3).toFixed(1) + 'K'
         : String(n);
   }
   // Uses the server clock, so every screen shows the same time even when a device clock is off.

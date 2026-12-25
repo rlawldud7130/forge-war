@@ -23,6 +23,6 @@ jobs:
       - run: python -m pytest -q || python -m pytest -q --lf || python -m pytest -q --lf
       - run: python -m server.check
       - run: for f in web/*.js; do node --check "$f"; done
-      - run: node --test tests/pc_sender.test.js
+      - run: node --test tests/pc_sender.test.js tests/chart_display.test.js
       - run: bash tests/autodeploy.sh
       - run: git push origin HEAD:refs/heads/deploy

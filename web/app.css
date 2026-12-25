@@ -1610,3 +1610,46 @@ body.oled {
   .oled.compact .dashboard .war-bar .score-number { font-size: 10px; letter-spacing: -.08em; }
   .oled.compact .dashboard .gap { font-size: 10px; }
 }
+
+/* High contrast chart surfaces – large text and strong lines without changing the OLED background. */
+.oled .dashboard .trend-panel,
+.oled .dashboard .online-card { background:#121212; border-color:#393939; }
+.oled .dashboard .trend-panel > summary,
+.oled .dashboard #onlinePanel .online-summary { color:#fff; font-weight:700; border-bottom:1px solid #383838; }
+.oled .dashboard .online-details { border-color:#383838; }
+.oled .dashboard .online-summary-title b { color:#fff; font-weight:700; }
+.oled .dashboard .online-summary small,
+.oled .dashboard .subtle,
+.oled .dashboard .online-legend,
+.oled .dashboard .compact-metrics { color:#d0d0d0; }
+.oled .dashboard .online-status { color:#f1f1f1; font-weight:650; }
+.oled .dashboard .online-status.online-old { color:var(--blue); }
+.oled .dashboard .online-status.surveying { color:var(--amber); }
+.oled .dashboard .online-chevron { color:#d0d0d0; }
+.oled .score-legend { color:#e0e0e0; font-size:11px; gap:10px; }
+.oled .score-legend i,
+.oled .online-legend i { width:15px; height:3px; border-radius:2px; }
+.oled .online-legend .online-old-legend i { background:var(--blue); }
+.oled .online-legend > span:first-child i { background:#b5f782; }
+@media (min-width:360px) {
+  body.oled:not(.compact) .score-chart-wrap { height:215px; padding:7px 9px; }
+  body.oled:not(.compact) .online-chart-wrap { height:150px; }
+  body.oled:not(.compact) .dashboard .trend-panel > summary,
+  body.oled:not(.compact) .dashboard #onlinePanel .online-summary { padding:10px 12px; min-height:48px; font-size:15px; }
+  body.oled:not(.compact) .dashboard .online-summary-title b { font-size:15px; }
+  body.oled:not(.compact) .dashboard .online-summary small,
+  body.oled:not(.compact) .dashboard .online-status,
+  body.oled:not(.compact) .dashboard .subtle,
+  body.oled:not(.compact) .dashboard .online-legend { font-size:12px; }
+  body.oled:not(.compact) .score-legend { font-size:12px; }
+  body.oled:not(.compact) .dashboard .compact-metrics,
+  body.oled:not(.compact) .dashboard .compact-metrics b { font-size:12px; }
+}
+@media (max-width:359px),(max-height:420px) {
+  .oled .score-legend { font-size:9px; gap:5px; }
+  .oled .score-legend i,.oled .online-legend i { width:10px; }
+}
+@media (max-width:190px) {
+  .oled .score-legend { gap:3px; font-size:8px; }
+  .oled .score-legend i { width:5px; }
+}
