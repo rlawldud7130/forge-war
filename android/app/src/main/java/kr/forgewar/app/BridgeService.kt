@@ -27,7 +27,7 @@ import kotlin.math.max
 import java.util.concurrent.atomic.AtomicInteger
 
 class BridgeService : Service() {
-    companion object { const val START="kr.forgewar.START"; const val MODE="kr.forgewar.MODE"; const val CHANNEL="forge-war"; const val NOTIFY=401
+    companion object { const val START="kr.forgewar.START"; const val MODE="kr.forgewar.MODE"; const val RENEW="kr.forgewar.RENEW"; const val CHANNEL="forge-war"; const val NOTIFY=401
         // A projection grant belongs to the running service, never to a saved Activity.
         @Volatile var tx=false
             private set
@@ -49,6 +49,10 @@ class BridgeService : Service() {
     @Volatile private var lastAck=0L
     private var lastScan=0L
     private var buffer:android.graphics.Bitmap?=null
+    private var frame:android.graphics.Bitmap?=null
+    private var frameResult:ScoreRecognizer.ScoreResult?=null
+    @Volatile private var captureVisible=true
+    private val power by lazy { getSystemService(POWER_SERVICE) as PowerManager }
     private val colorTick=object:Runnable {
         override fun run() {
             if(destroyed) return
@@ -56,23 +60,58 @@ class BridgeService : Service() {
             handler.postDelayed(this,200)
         }
     }
+    @Volatile private var rejectedAt=0L
+    /** Overlay windows as left, top, right, bottom in screen pixels. They can hide digits from the capture. */
+    @Volatile private var covered:List<IntArray> = emptyList()
     private fun refreshHealth() {
-        val healthy=connected && tx && lastAck>0 && SystemClock.elapsedRealtime()-lastAck<=460
-        val msg=when { !connected -> "연결 오류"; healthy -> "정상 송신 중"; else -> "점수 화면 인식 대기" }
-        statusView?.let { it.text=msg; it.setTextColor(when { !connected -> 0xffff6868.toInt();healthy -> 0xff4ade80.toInt();else -> 0xffffd24d.toInt() }) }
+        val now=SystemClock.elapsedRealtime()
+        covered=overlayViews.filter { it.isAttachedToWindow }.map { v -> IntArray(2).also(v::getLocationOnScreen).let { intArrayOf(it[0],it[1],it[0]+v.width,it[1]+v.height) } }
+        val healthy=connected && tx && lastAck>0 && now-lastAck<=1000
+        val hidden=screenW>0 && covered.any { it[0]<screenW*.82 && it[2]>screenW*.19 && it[1]<screenH*.165 && it[3]>screenH*.143 }
+        val (msg,color)=when {
+            !connected -> "연결 끊김 · 다시 연결 중" to 0xffff6868.toInt()
+            healthy -> "점수 전송 중" to 0xff4ade80.toInt()
+            now-rejectedAt<1500 -> "점수 확인 중" to 0xffffd24d.toInt()
+            hidden -> "이 창들이 점수를 가리지 않게 옮겨 주세요" to 0xffffd24d.toInt()
+            else -> "점수 화면 대기" to 0xffffd24d.toInt()
+        }
+        statusView?.let { view ->
+            val text=android.text.SpannableStringBuilder("● $msg")
+            text.setSpan(ForegroundColorSpan(color),0,text.length,android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            val roster=rosterText()
+            if(roster.isNotEmpty()) text.append("\n").append(roster)
+            if(view.text.toString()!=text.toString()) view.text=text
+        }
         if(prefs.getBoolean("healthy",false)!=healthy) prefs.edit().putBoolean("healthy",healthy).apply()
     }
+    private fun rosterText():String {
+        val p=rosterProgress
+        if(!rosterOpen) {
+            // Keep the result readable for a while after the list closes, also when nobody is online.
+            if(rosterClosedAt==0L || SystemClock.elapsedRealtime()-rosterClosedAt>12000) return ""
+            return when {
+                p.state==RosterScanner.State.OWN_GUILD || p.seen==0 -> ""
+                p.total==0 -> "적 온라인 ${p.online}명 · ${p.seen}명 확인\n총원을 읽지 못해 공유 안 됨"
+                p.seen*5<p.total*4 -> "적 온라인 ${p.online}명 · ${p.seen}/${p.total}명 확인\n끝까지 스크롤해야 공유됩니다"
+                else -> "적 온라인 ${p.online}명 · ${p.seen}/${p.total}명 확인"+if(rosterShared) " · 공유됨" else ""
+            }
+        }
+        return when(p.state) {
+            RosterScanner.State.OWN_GUILD -> "우리 길드 명단은 세지 않습니다"
+            RosterScanner.State.COMPLETE -> "적 온라인 ${p.online}명 · ${p.total}명 모두 확인"+if(rosterShared) " · 공유됨" else ""
+            RosterScanner.State.COUNTING -> "적 온라인 ${p.online}명 · ${p.seen}/${p.total}명 확인"
+            else -> if(p.seen>0) "적 온라인 ${p.online}명 · ${p.seen}명 확인" else "적 명단 확인 중"
+        }
+    }
     @Volatile private var config=JSONObject().put("confidence",0.80).put("maxJump",50000).put("fps",20).put("left",org.json.JSONArray(listOf(0.1,0.1,0.3,0.2))).put("right",org.json.JSONArray(listOf(0.6,0.1,0.3,0.2)))
-    private var name=""; private var role="member"; @Volatile private var connected=false
+    private var role="member"; @Volatile private var connected=false
     private var currentWar=0
     private var guilds=listOf("","")
-    @Volatile private var surveyTicket:String?=null
-    private var surveyProgress=RosterScanner.Progress(RosterScanner.State.DISABLED,null,0,0,0,0,0,"온라인 확인 전")
-    @Volatile private var rosterScanner:RosterScanner?=null
-    @Volatile private var scanInFlight=false
-    private var onlineCount=0; private var onlineTotal=0; private var onlineAt=0L; private var surveying=false
-    @Volatile private var surveyUploaded=false
-    private var requestingSurvey=false
+    private var rosterScanner:RosterScanner?=null
+    @Volatile private var rosterProgress=RosterScanner.Progress(RosterScanner.State.IDLE,0,0,0)
+    @Volatile private var rosterOpen=false
+    @Volatile private var rosterShared=false
+    private var rosterSent=""; private var rosterSentAt=0L; private var rosterSeenAt=0L; @Volatile private var rosterClosedAt=0L; private var warScreenAt=0L
     private val seqCounter=AtomicInteger(0)
     @Volatile private var offset=0L; private var rtt=0L; private var lastPing=0L; private var lastPair=""; private var lastReport=0L; @Volatile private var lastScoreSeq=0; @Volatile private var pendingCommandSeq=0; private var lastScoreId=""; private var lastCommandId=""
     @Volatile private var destroyed=false
@@ -84,11 +123,16 @@ class BridgeService : Service() {
     override fun onCreate() { super.onCreate(); handler.post(colorTick); createChannel(); overlay=getSystemService(WINDOW_SERVICE) as WindowManager; if(Build.VERSION.SDK_INT>=29) startForeground(NOTIFY,notification(),ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC) else startForeground(NOTIFY,notification()) }
     override fun onStartCommand(intent:Intent?,flags:Int,startId:Int):Int {
         if(intent==null) { stopSelf(); return START_NOT_STICKY }
-        if(intent?.action==MODE) {
+        if(intent.action==MODE) {
             rx=intent.getBooleanExtra("rx",rx)
             if(connected) socket?.send(JSONObject().put("type","mode").put("tx",tx).put("rx",rx).toString())
             showOverlay()
-        } else if(intent?.action==START) {
+        } else if(intent.action==RENEW) {
+            // The stored session changed, for example after an officer code was accepted.
+            val old=socket; socket=null; connected=false; lastAck=0
+            old?.close(1000,"renew"); connect()
+            if(!tx && !rx) stopSelf()
+        } else if(intent.action==START) {
             val newTx=intent.hasExtra("projectionData")
             if(tx && !newTx) stopCapture()
             tx=newTx; rx=intent.getBooleanExtra("rx",true)
@@ -102,27 +146,34 @@ class BridgeService : Service() {
     }
     private fun createChannel() { if(Build.VERSION.SDK_INT>=26) { val c=NotificationChannel(CHANNEL,"Forge War 연결",NotificationManager.IMPORTANCE_LOW); (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).createNotificationChannel(c) } }
     private fun notification():Notification = Notification.Builder(this,CHANNEL).setContentTitle("Forge War").setContentText("점수 공유 연결 유지 중").setSmallIcon(android.R.drawable.stat_notify_sync).setOngoing(true).build()
+    private var joining=false
+    /** Runs on the main thread. A missing session is created in the background first. */
     private fun connect() {
-        if(socket!=null || prefs.getString("token",null)==null) return
-        val base=prefs.getString("server",BuildConfig.DEFAULT_SERVER) ?: return
-        name=prefs.getString("name","") ?: ""; role=prefs.getString("role","member") ?: "member"
+        if(destroyed || socket!=null || joining) return
+        val token=GuildSession.token(this)
+        if(token==null) {
+            joining=true
+            Thread {
+                val ok=runCatching { GuildSession.ensure(this) }.isSuccess
+                handler.post { joining=false; if(!destroyed) { if(ok) connect() else handler.postDelayed({ connect() },2500) } }
+            }.start()
+            return
+        }
+        val base=GuildSession.base(this)
+        role=prefs.getString("role","member") ?: "member"
         val url=base.replaceFirst("https://","wss://").replaceFirst("http://","ws://")+"/ws"
         socket=http.newWebSocket(Request.Builder().url(url).build(),object:WebSocketListener() {
-            override fun onOpen(webSocket:WebSocket,response:Response) { seqCounter.set(0); lastScoreSeq=0; pendingCommandSeq=0; webSocket.send(JSONObject().put("type","auth").put("token",prefs.getString("token","")).put("tx",tx).put("rx",rx).toString()) }
+            override fun onOpen(webSocket:WebSocket,response:Response) { seqCounter.set(0); lastScoreSeq=0; pendingCommandSeq=0; webSocket.send(JSONObject().put("type","auth").put("token",token).put("tx",tx).put("rx",rx).toString()) }
             override fun onMessage(webSocket:WebSocket,text:String) { handler.post { if(socket===webSocket && !destroyed) handle(JSONObject(text)) } }
             override fun onMessage(webSocket:WebSocket,bytes:ByteString) {}
             override fun onClosing(webSocket:WebSocket,code:Int,reason:String) { webSocket.close(code,null) }
-            override fun onClosed(webSocket:WebSocket,code:Int,reason:String) { if(destroyed || socket!==webSocket) return; if(code==4401) { connected=false; socket=null; prefs.edit().remove("token").putBoolean("connected",false).putBoolean("healthy",false).putString("status","인증이 만료되었습니다. 다시 로그인해 주세요.").apply(); handler.post { stopSelf() } } else disconnect() }
+            override fun onClosed(webSocket:WebSocket,code:Int,reason:String) { if(destroyed || socket!==webSocket) return; if(code==4401) GuildSession.expire(this@BridgeService,token); disconnect() }
             override fun onFailure(webSocket:WebSocket,t:Throwable,response:Response?) { if(socket===webSocket) disconnect() }
         })
     }
     private fun disconnect() { if(destroyed || (!connected && socket==null)) return; connected=false; socket=null; lastAck=0
         handler.post {
-            surveyTicket=null; requestingSurvey=false
-            surveyProgress=rosterScanner?.stop() ?: surveyProgress
-            surveyUploaded=false
             lastState?.let { updateOverlayText(JSONObject(it.toString()).put("live",false)) }
-            updateSurveyUi()
         }
         prefs.edit().putBoolean("connected",false).putBoolean("healthy",false).putString("status","서버 연결 끊김").apply(); handler.postDelayed({ if(!destroyed) connect() },1500) }
     private fun handle(o:JSONObject) {
@@ -133,137 +184,115 @@ class BridgeService : Service() {
             "pong" -> { val now=System.currentTimeMillis(); rtt=max(0,now-lastPing); offset=o.optLong("serverAt")-(lastPing+now)/2 }
             "ack" -> {
                 val ackSeq=o.optInt("seq")
-                if(o.optBoolean("ok") && ackSeq==lastScoreSeq && lastPair.isNotEmpty() && tx) { lastAck=SystemClock.elapsedRealtime(); refreshHealth(); prefs.edit().putBoolean("healthy",true).putString("status","점수 확인 및 서버 수신 확인 완료").apply(); handler.post { statusView?.text="정상 송신 중" } }
-                if(o.optBoolean("ok") && ackSeq==pendingCommandSeq) { pendingCommandSeq=0; buzz() }
-                if(!o.optBoolean("ok") && ackSeq==lastScoreSeq) { lastAck=0; prefs.edit().putBoolean("healthy",false).putString("status",o.optString("reason","전송 오류")).apply(); handler.post { statusView?.text=if(connected) "점수 화면 인식 대기" else "연결 오류" } }
+                if(o.optBoolean("ok") && ackSeq==lastScoreSeq && lastPair.isNotEmpty() && tx) { lastAck=SystemClock.elapsedRealtime(); refreshHealth() }
+                if(ackSeq==pendingCommandSeq) {
+                    pendingCommandSeq=0
+                    if(o.optBoolean("ok")) buzz() else notice("지시 실패: "+o.optString("reason","서버가 거부했습니다"))
+                }
+                if(!o.optBoolean("ok") && ackSeq==lastScoreSeq) { lastAck=0; rejectedAt=SystemClock.elapsedRealtime(); refreshHealth() }
             }
             "state" -> {
                 val score=o.optJSONObject("score"); val command=o.optJSONObject("command")
                 lastState=o
                 PresenceTrend.update(o)
-                if(o.isNull("online")) { onlineAt=0; onlineTotal=0; onlineCount=0 }
                 currentWar=o.optInt("war",currentWar)
                 o.optJSONArray("guilds")?.let { if(it.length()>=2) guilds=listOf(it.optString(0),it.optString(1)) }
-                surveying=o.optBoolean("surveying",surveying)
-                o.optJSONObject("online")?.let { onlineCount=it.optInt("online"); onlineTotal=it.optInt("total"); onlineAt=it.optLong("at") }
                 prefs.edit().putInt("active",o.optInt("active")).putInt("teamOnline",o.optInt("teamOnline",-1)).putLong("delay",score?.optLong("delayMs") ?: 0).apply()
                 if(rx) { handler.post { updateOverlayText(o); score?.let { render("score",it.optString("id")) }; command?.let { render("command",it.optString("id")) } } }
-                handler.post { updateSurveyUi() }
             }
-            "survey" -> handleSurvey(o)
-            "error" -> prefs.edit().putBoolean("healthy",false).putString("status",o.optString("reason","서버 오류")).apply()
+            "roster" -> { rosterShared=o.optBoolean("ok"); refreshHealth() }
+            "error" -> if(pendingCommandSeq!=0) {
+                pendingCommandSeq=0
+                notice("지시 실패: 서버가 이 지시를 모릅니다. 서버를 1.5로 업데이트해야 합니다.")
+            } else prefs.edit().putBoolean("healthy",false).putString("status",o.optString("reason","서버 오류")).apply()
         }
     }
     private fun render(kind:String,id:String) { if(id.isBlank()) return; val last=if(kind=="score") lastScoreId else lastCommandId; if(last==id) return; if(kind=="score") lastScoreId=id else lastCommandId=id; socket?.send(JSONObject().put("type","render").put("kind",kind).put("id",id).put("at",System.currentTimeMillis()+offset).put("client","android").toString()) }
-    private fun sendCommand(action:String) { if(!connected || role !in listOf("admin","officer")) return; val seq=seqCounter.incrementAndGet(); pendingCommandSeq=seq; val now=System.currentTimeMillis()+offset; socket?.send(JSONObject().put("type","command").put("seq",seq).put("action",action).put("sentAt",now).toString()) }
-    private fun handleSurvey(o:JSONObject) {
-        requestingSurvey=false
-        if(!o.optBoolean("ok")) { surveyTicket=null; surveyUploaded=false; rosterScanner?.stop(); handler.post { updateSurveyUi(); surveyView?.text=o.optString("reason","온라인 확인을 시작하지 못했습니다.") }; return }
-        when(o.optString("phase")) {
-            "started" -> { surveyTicket=o.optString("ticket"); surveyUploaded=false; surveyProgress=ensureScanner().start(guilds[1],guilds[0]); handler.post { updateSurveyUi() } }
-            "cancelled" -> { surveyTicket=null; surveyProgress=ensureScanner().stop(); handler.post { updateSurveyUi() } }
-            "done" -> { surveyTicket=null; surveying=false; surveyProgress=ensureScanner().stop(); handler.post { updateSurveyUi() } }
-        }
-    }
-    private fun ensureScanner():RosterScanner { if(rosterScanner==null) rosterScanner=RosterScanner.create(180_000); return rosterScanner!! }
-    private fun toggleSurvey() {
-        if(!connected || !tx || requestingSurvey || role !in listOf("admin","officer")) return
-        if(surveyTicket!=null) {
-            if(!surveyUploaded) {
-                socket?.send(JSONObject().put("type","surveyCancel").put("ticket",surveyTicket).toString())
-                surveyTicket=null; surveyProgress=ensureScanner().stop(); updateSurveyUi()
+    private fun sendCommand(action:String) { if(!connected || !GuildSession.commands(role)) return; val seq=seqCounter.incrementAndGet(); pendingCommandSeq=seq; val now=System.currentTimeMillis()+offset; socket?.send(JSONObject().put("type","command").put("seq",seq).put("action",action).put("sentAt",now).toString()) }
+    /** Runs on the capture thread. An open opponent list is counted without any button. */
+    private fun scanRoster(bitmap:android.graphics.Bitmap) {
+        val now=SystemClock.elapsedRealtime()
+        if(now-lastScan<90) return
+        lastScan=now
+        val panel=if(now-warScreenAt<3000) RosterScanner.findPanel(bitmap) else null
+        if(panel==null) {
+            if(rosterOpen && now-rosterSeenAt>1200) {
+                val p=rosterProgress
+                if(p.state==RosterScanner.State.COUNTING && p.seen*5>=p.total*4) shareRoster(p,now)
+                rosterClosedAt=now
+                rosterOpen=false
+                rosterScanner?.reset()
             }
             return
         }
-        if(currentWar<=0 || guilds.size!=2 || guilds[0].isBlank() || guilds[1].isBlank() || guilds[0]==guilds[1]) { surveyView?.text="길드 정보 확인 중"; return }
-        if(surveying) { surveyView?.text="다른 간부가 확인 중입니다."; return }
-        requestingSurvey=socket?.send(JSONObject().put("type","surveyStart").put("war",currentWar).toString())==true
-        updateSurveyUi()
-        surveyView?.text="상대 길드 확인 중"
+        val scanner=rosterScanner ?: RosterScanner.create().also { rosterScanner=it }
+        if(!rosterOpen) { scanner.reset(); rosterShared=false; rosterSent=""; rosterOpen=true }
+        rosterSeenAt=now
+        val own=guilds[0].takeIf { it.isNotBlank() && it!="우리 길드" } ?: OWN_GUILD
+        val p=scanner.process(bitmap,panel,own,covered)
+        rosterProgress=p
+        if(p.state==RosterScanner.State.COMPLETE) shareRoster(p,now)
     }
-    private fun completeSurvey() {
-        val ticket=surveyTicket ?: return
-        if(surveyUploaded || surveyProgress.state!=RosterScanner.State.COMPLETE) return
-        surveyUploaded=true
-        socket?.send(JSONObject().put("type","surveyDone").put("ticket",ticket).put("online",surveyProgress.online).put("total",surveyProgress.total ?: surveyProgress.seen).put("unique",surveyProgress.seen).put("completedAt",System.currentTimeMillis()+offset).toString())
-        updateSurveyUi()
-    }
-    private fun updateSurveyUi() {
-        val active=surveyTicket!=null
-        surveyView?.text=when {
-            active && surveyProgress.total!=null -> "${surveyProgress.seen}/${surveyProgress.total}명 · ${surveyProgress.message.substringAfter("확인. ")}"
-            active -> surveyProgress.message
-            requestingSurvey -> "상대 길드 확인 중"
-            surveying -> "다른 간부가 확인 중입니다."
-            onlineAt>0L -> "상대 온라인 ${onlineCount}/${onlineTotal}명 · ${((System.currentTimeMillis()+offset-onlineAt)/1000).coerceAtLeast(0)}초 전"
-            else -> "상대 온라인 확인 전"
-        }
-        surveyButton?.text=when { !active -> "온라인 체크"; surveyProgress.state==RosterScanner.State.COMPLETE -> "완료"; else -> "중단" }
-        surveyButton?.isEnabled=connected && tx && role in listOf("admin","officer") && (active && surveyProgress.state!=RosterScanner.State.COMPLETE || !active && !surveying && !requestingSurvey && currentWar>0)
+    private fun shareRoster(p:RosterScanner.Progress,now:Long) {
+        val key="${p.seen}/${p.total}/${p.online}"
+        if(!connected || currentWar<=0 || key==rosterSent && rosterShared || now-rosterSentAt<3200) return
+        rosterSent=key; rosterSentAt=now
+        socket?.send(JSONObject().put("type","roster").put("war",currentWar).put("online",p.online).put("total",p.total).put("seen",p.seen).put("completedAt",System.currentTimeMillis()+offset).toString())
     }
     private fun beginProjection(i:Intent) {
         try {
             val code=i.getIntExtra("projectionCode",Activity.RESULT_CANCELED); val data=i.getParcelableExtra<Intent>("projectionData") ?: return
-            if(Build.VERSION.SDK_INT>=29) startForeground(NOTIFY,notification(),ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
+            if(Build.VERSION.SDK_INT>=29) startForeground(NOTIFY,notification(),ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
             val manager=getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
             val activeProjection=manager.getMediaProjection(code,data) ?: throw IllegalStateException("화면 캡처 승인 실패")
             projection=activeProjection
-            activeProjection.registerCallback(object:MediaProjection.Callback(){ override fun onStop(){ handler.post { if(projection===activeProjection && !destroyed) { stopCapture(); showOverlay(); if(!rx) stopSelf() } } } },captureHandler)
-            val metrics=resources.displayMetrics; screenW=metrics.widthPixels; screenH=metrics.heightPixels; density=metrics.densityDpi
+            activeProjection.registerCallback(object:MediaProjection.Callback(){ override fun onStop(){ handler.post { if(projection===activeProjection && !destroyed) { stopCapture(); showOverlay(); if(!rx) stopSelf() } } }
+                override fun onCapturedContentVisibilityChanged(isVisible:Boolean) { captureVisible=isVisible }
+            },captureHandler)
+            // Metrics without the system bars would shrink the mirrored screen and move the score.
+            density=resources.displayMetrics.densityDpi
+            if(Build.VERSION.SDK_INT>=30) requireNotNull(overlay).maximumWindowMetrics.bounds.let { screenW=it.width(); screenH=it.height() }
+            else android.util.DisplayMetrics().also { @Suppress("DEPRECATION") requireNotNull(overlay).defaultDisplay.getRealMetrics(it) }.let { screenW=it.widthPixels; screenH=it.heightPixels }
+            captureVisible=true
             reader=ImageReader.newInstance(screenW,screenH,PixelFormat.RGBA_8888,2)
             display=projection?.createVirtualDisplay("ForgeWarCapture",screenW,screenH,density,DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,reader?.surface,null,captureHandler)
             recognizer=ScoreRecognizer(config); showOverlay(); captureHandler.removeCallbacks(frameLoop); captureHandler.post(frameLoop)
         } catch(e:Exception) { prefs.edit().putBoolean("healthy",false).putString("status","화면 캡처 시작 실패: ${e.message}").apply(); stopCapture(); showOverlay() }
     }
+    /** Android delivers a frame only when the screen changes, so an unchanged screen reuses the last one. */
     private fun processFrame() {
-        val image=runCatching { reader?.acquireLatestImage() }.getOrNull() ?: return
+        val captureStarted=System.currentTimeMillis(); val captureElapsed=SystemClock.elapsedRealtime()
+        val image=runCatching { reader?.acquireLatestImage() }.getOrNull()
         try {
-            val captureStarted=System.currentTimeMillis(); val captureElapsed=SystemClock.elapsedRealtime(); val plane=image.planes[0]; val pixel=plane.pixelStride; val row=plane.rowStride; val paddedW=row/pixel
-            val padded=buffer?.takeIf { it.width==paddedW && it.height==image.height } ?:
-                android.graphics.Bitmap.createBitmap(paddedW,image.height,android.graphics.Bitmap.Config.ARGB_8888).also {
-                    buffer?.recycle(); buffer=it
-                }
-            padded.copyPixelsFromBuffer(plane.buffer)
-            val bitmap=if(paddedW==image.width) padded else android.graphics.Bitmap.createBitmap(padded,0,0,image.width,image.height)
-            val captureMs=SystemClock.elapsedRealtime()-captureElapsed
-            // Always process the score before copying a frame for the lower-priority survey.
-            val readerForFrame=recognizer
-            val result=readerForFrame?.process(bitmap)
-            try {
-                if(result?.screenDetected==true) {
-                    submitScore(result,captureStarted,captureMs)
-                } else if(readerForFrame?.confirmingDigits != true && lastPair.isNotEmpty()) {
-                    lastAck=0
-                    socket?.send(JSONObject().put("type","lost").toString())
-                    lastPair=""
-                    prefs.edit().putBoolean("healthy",false).putString("status","점수 화면 인식 대기").apply()
-                }
-                val ticket=surveyTicket
-                val scanner=rosterScanner
-                if(ticket!=null && scanner!=null && !surveyUploaded && !scanInFlight && captureElapsed-lastScan>=240) {
-                    lastScan=captureElapsed
-                    val scanBitmap=bitmap.copy(android.graphics.Bitmap.Config.ARGB_8888,false)
-                    scanInFlight=true
-                    RosterScanner.worker.execute {
-                        fun finish(progress:RosterScanner.Progress?) {
-                            scanBitmap.recycle()
-                            handler.post {
-                                scanInFlight=false
-                                if(ticket==surveyTicket && !destroyed && progress!=null) {
-                                    surveyProgress=progress
-                                    updateSurveyUi()
-                                    if(progress.state==RosterScanner.State.COMPLETE) completeSurvey()
-                                }
-                            }
-                        }
-                        try {
-                            if(!destroyed && ticket==surveyTicket) scanner.process(scanBitmap) { finish(it) }
-                            else finish(null)
-                        } catch(_:Exception) { finish(null) }
+            if(image!=null) {
+                val plane=image.planes[0]; val paddedW=plane.rowStride/plane.pixelStride
+                val padded=buffer?.takeIf { it.width==paddedW && it.height==image.height } ?:
+                    android.graphics.Bitmap.createBitmap(paddedW,image.height,android.graphics.Bitmap.Config.ARGB_8888).also {
+                        buffer?.recycle(); buffer=it
                     }
-                }
-            } finally { if(bitmap!==padded) bitmap.recycle() }
-        } catch(_:Exception) { lastAck=0 } finally { image.close() }
+                padded.copyPixelsFromBuffer(plane.buffer)
+                if(frame!==padded) frame?.takeIf { it!==buffer && !it.isRecycled }?.recycle()
+                frame=if(paddedW==image.width) padded else android.graphics.Bitmap.createBitmap(padded,0,0,image.width,image.height)
+                frameResult=null
+            }
+        } catch(_:Exception) { frame=null; lastAck=0 } finally { image?.close() }
+        val bitmap=frame ?: return
+        val captureMs=SystemClock.elapsedRealtime()-captureElapsed
+        if(!captureVisible || !power.isInteractive) { loseScore(); return }
+        try {
+            val readerForFrame=recognizer
+            val result=frameResult ?: readerForFrame?.process(bitmap)?.also { frameResult=it }
+            if(result?.screenDetected==true) {
+                warScreenAt=SystemClock.elapsedRealtime()
+                submitScore(result,captureStarted,captureMs)
+            } else if(readerForFrame?.confirmingDigits!=true) loseScore()
+            scanRoster(bitmap)
+        } catch(_:Exception) { lastAck=0 }
+    }
+    private fun loseScore() {
+        if(lastPair.isEmpty()) return
+        lastAck=0; lastPair=""
+        socket?.send(JSONObject().put("type","lost").toString())
     }
 
     private fun submitScore(result:ScoreRecognizer.ScoreResult,captureStarted:Long,captureMs:Long) {
@@ -276,100 +305,82 @@ class BridgeService : Service() {
                 if(!sent) { lastAck=0; prefs.edit().putBoolean("healthy",false).putString("status","연결 오류").apply() }
             }
     }
-    private var scoreView:TextView?=null; private var statusView:TextView?=null
-    private var surveyView:TextView?=null; private var surveyButton:Button?=null
+    private var scoreView:ScoreOverlay?=null; private var scoreParams:WindowManager.LayoutParams?=null; private var statusView:TextView?=null
     private fun showOverlay() {
         if(!SettingsOverlay.allowed(this)) return
-        overlayViews.forEach { try { overlay?.removeView(it) } catch(_:Exception){} }; overlayViews.clear(); scoreView=null; statusView=null; surveyView=null; surveyButton=null
+        overlayViews.forEach { try { overlay?.removeView(it) } catch(_:Exception){} }; overlayViews.clear(); scoreView=null; statusView=null
         if(!rx && !tx) return
         fun add(v:android.view.View,params:WindowManager.LayoutParams) { try { overlay?.addView(v,params); overlayViews.add(v) } catch(_:Exception){} }
-        val status=TextView(this).apply { setTextColor(-1); textSize=12f; setPadding(10,5,10,5); text="점수 화면 인식 대기"; setBackgroundColor(0xcc111827.toInt()) }; statusView=status
-        if(tx) add(status,WindowManager.LayoutParams(WindowManager.LayoutParams.WRAP_CONTENT,WindowManager.LayoutParams.WRAP_CONTENT,WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,PixelFormat.TRANSLUCENT).apply { gravity=Gravity.TOP or Gravity.CENTER_HORIZONTAL; y=(24*density/160f).toInt(); alpha=.75f })
+        if(tx) {
+            val status=TextView(this).apply { setTextColor(-1); textSize=12f; typeface=Typeface.DEFAULT_BOLD; val d=resources.displayMetrics.density; setPadding((8*d).toInt(),(4*d).toInt(),(8*d).toInt(),(4*d).toInt()); maxWidth=if(rx) (resources.displayMetrics.widthPixels-OverlayOptions.scoreWidth(this@BridgeService)-6*d).toInt().coerceAtLeast((110*d).toInt()) else (resources.displayMetrics.widthPixels*.6).toInt(); setBackgroundColor(0xee09111e.toInt()) }
+            statusView=status
+            val params=WindowManager.LayoutParams(WindowManager.LayoutParams.WRAP_CONTENT,WindowManager.LayoutParams.WRAP_CONTENT,WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,PixelFormat.TRANSLUCENT).apply { alpha=.8f }
+            OverlayOptions.draggable(status,status,params,requireNotNull(overlay),"status")
+            add(status,params)
+        }
         if(rx) {
-            val score=TextView(this).apply {
-                setTextColor(-1)
-                typeface=Typeface.MONOSPACE
-                text="연결 중"
-            }
+            val score=ScoreOverlay(this)
             scoreView=score
             val params=WindowManager.LayoutParams(WindowManager.LayoutParams.WRAP_CONTENT,
                 WindowManager.LayoutParams.WRAP_CONTENT,WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,PixelFormat.TRANSLUCENT)
+            scoreParams=params
             OverlayOptions.score(this,params,score)
             OverlayOptions.draggable(score,score,params,requireNotNull(overlay),"score")
             add(score,params)
         }
         if(rx) lastState?.let { updateOverlayText(it) }
         refreshHealth()
-        if(tx && role in listOf("admin","officer")) {
+        if(tx && GuildSession.commands(role)) {
             val controls=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setBackgroundColor(0xcc111827.toInt()) }
-            val info=TextView(this).apply { setTextColor(-1); textSize=12f; setPadding(8,2,8,2) }; surveyView=info; controls.addView(info)
-            val online=Button(this).apply { setOnClickListener { toggleSurvey() } }; surveyButton=online; controls.addView(online,LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,LinearLayout.LayoutParams.WRAP_CONTENT))
+            val info=TextView(this).apply { setTextColor(-1); textSize=12f; setPadding(8,2,8,2); text="간부 지시  ·  여기를 잡고 옮기기" }; controls.addView(info)
             val row=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL }
+            row.addView(Button(this).apply { text="평시"; setTextColor(-1); setBackgroundColor(0xff475569.toInt()); setOnClickListener { sendCommand("clear") } },LinearLayout.LayoutParams(0,LinearLayout.LayoutParams.WRAP_CONTENT,1f))
             row.addView(Button(this).apply { text="발사 대기"; setBackgroundColor(0xffffc107.toInt()); setOnClickListener { sendCommand("hold") } },LinearLayout.LayoutParams(0,LinearLayout.LayoutParams.WRAP_CONTENT,1f))
             row.addView(Button(this).apply { text="발사"; setTextColor(-1); setBackgroundColor(0xffdc2626.toInt()); setOnClickListener { sendCommand("fire") } },LinearLayout.LayoutParams(0,LinearLayout.LayoutParams.WRAP_CONTENT,1f))
             controls.addView(row)
             val params=WindowManager.LayoutParams(((screenW.takeIf{it>0} ?: resources.displayMetrics.widthPixels)*0.72f).toInt(),WindowManager.LayoutParams.WRAP_CONTENT,WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,PixelFormat.TRANSLUCENT)
             OverlayOptions.command(this,params)
-            info.minimumHeight=(resources.displayMetrics.density*32).toInt()
+            info.minimumHeight=(resources.displayMetrics.density*26).toInt()
             info.gravity=Gravity.CENTER
             OverlayOptions.draggable(controls,info,params,requireNotNull(overlay),"command")
             add(controls,params)
-            updateSurveyUi()
         }
     }
     private fun updateOverlayText(o:JSONObject) {
-        val state=o.optJSONObject("score"); val command=o.optJSONObject("command")
         refreshHealth()
-        val text=android.text.SpannableStringBuilder()
-        fun part(label:String,color:Int) {
-            val start=text.length
-            text.append(label)
-            if(label.isNotEmpty()) text.setSpan(ForegroundColorSpan(color),start,text.length,android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        val view=scoreView ?: return
+        val before=view.order
+        view.show(o,connected,System.currentTimeMillis()+offset,tx)
+        val params=scoreParams ?: return
+        // An active order must be unmistakable, so the chosen transparency applies only without one.
+        if(before!=view.order) {
+            params.alpha=if(view.order==ScoreOverlay.Order.NONE) OverlayOptions.opacity(this) else .97f
+            if(view.isAttachedToWindow) runCatching { overlay?.updateViewLayout(view,params) }
         }
-        when(command?.optString("action")) {
-            "fire" -> part("발사  ",0xffff606d.toInt())
-            "hold" -> part("발사 대기  ",0xffffd24d.toInt())
-        }
-        val blue=0xff66b7ff.toInt(); val red=0xffff636e.toInt()
-        fun fmt(v:Long)=String.format(java.util.Locale.US,"%,d",v)
-        if(state!=null) {
-            val l=state.optLong("left"); val r=state.optLong("right")
-            part(fmt(kotlin.math.abs(l-r)),if(l>r) blue else if(l<r) red else -1)
-            text.append("\n")
-            part(fmt(l),blue); text.append("  "); part(fmt(r),red)
-            if(!o.optBoolean("live") || !connected) {
-                val age=((System.currentTimeMillis()+offset-o.optLong("lastSeen"))/1000).coerceAtLeast(0)
-                part("\n마지막 점수 · ${age}초 전",0xffffd24d.toInt())
-            }
-        }
-        val team=o.optInt("teamOnline",-1)
-        val stats=if(connected) "송신자 ${o.optInt("active")}  우리 팀 온라인 ${if(team>=0) team else "—"}  ${state?.optLong("delayMs") ?: 0}ms" else "연결 끊김"
-        if(text.isNotEmpty()) text.append("\n")
-        part(stats,0xffb4c6db.toInt())
-        val online=PresenceTrend.summary()
-        if(online.isNotBlank()) part("\n$online",0xffc4e4d9.toInt())
-        scoreView?.text=text
     }
+    private fun notice(text:String) = android.widget.Toast.makeText(this,text,android.widget.Toast.LENGTH_LONG).show()
     private fun buzz() { try { val v=getSystemService(VIBRATOR_SERVICE) as Vibrator; if(Build.VERSION.SDK_INT>=26) v.vibrate(VibrationEffect.createOneShot(55,80)) else @Suppress("DEPRECATION") v.vibrate(55) } catch(_:Exception){} }
     private fun stopCapture() {
         tx=false; lastAck=0; lastPair=""
         if(!destroyed && Build.VERSION.SDK_INT>=29) startForeground(NOTIFY,notification(),ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
-        surveyTicket=null; requestingSurvey=false; surveyProgress=rosterScanner?.stop() ?: surveyProgress
         prefs.edit().putBoolean("healthy",false).putBoolean("tx",false).apply()
         captureHandler.removeCallbacks(frameLoop)
         val old=reader; reader=null
         display?.release(); display=null
         val prior=projection; projection=null; prior?.stop()
-        captureHandler.post { old?.close(); if(!tx) { buffer?.recycle(); buffer=null } }
+        captureHandler.post { old?.close(); rosterOpen=false; rosterScanner?.reset(); if(!tx) { frame?.takeIf { it!==buffer }?.recycle(); frame=null; frameResult=null; buffer?.recycle(); buffer=null; warScreenAt=0L } }
         if(connected && !destroyed) socket?.send(JSONObject().put("type","mode").put("tx",false).put("rx",rx).toString())
     }
     override fun onConfigurationChanged(newConfig:android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
         if(!destroyed && (tx || rx)) showOverlay()
     }
-    override fun onDestroy() { destroyed=true; connected=false; rx=false; prefs.edit().putBoolean("connected",false).putBoolean("rx",false).putString("status","대기").apply(); rosterScanner?.close(); rosterScanner=null; handler.removeCallbacksAndMessages(null); captureHandler.removeCallbacksAndMessages(null); stopCapture(); captureThread.quitSafely(); socket?.close(1000,"stop"); socket=null; overlayViews.forEach { try { overlay?.removeView(it) } catch(_:Exception){} }; super.onDestroy() }
+    override fun onDestroy() { destroyed=true; connected=false; rx=false; prefs.edit().putBoolean("connected",false).putBoolean("rx",false).apply(); handler.removeCallbacksAndMessages(null); captureHandler.removeCallbacksAndMessages(null); stopCapture(); captureHandler.post { rosterScanner?.close(); rosterScanner=null }; captureThread.quitSafely(); socket?.close(1000,"stop"); socket=null; overlayViews.forEach { try { overlay?.removeView(it) } catch(_:Exception){} }; super.onDestroy() }
+    /** Android 15 limits a receive-only connection to six hours a day. */
+    override fun onTimeout(startId:Int,fgsType:Int) { stopSelf() }
     override fun onBind(intent:Intent?)=null
 }
 
+private const val OWN_GUILD="[KRE] ELITE KOR"
 private object SettingsOverlay { fun allowed(context:Context)=android.provider.Settings.canDrawOverlays(context) }

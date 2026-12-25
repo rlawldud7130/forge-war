@@ -8,6 +8,8 @@
 !web/*.css
 !web/*.mp3
 !web/*.svg
+!web/*.png
+!web/*.json
 !wheels/
 !wheels/*.whl
 !wheels/.keep

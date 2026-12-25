@@ -11,8 +11,6 @@ import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.DataInputStream
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 
 /** Optional local emulator check. Frames enter through a temporary pipe and stay in memory. */
 @RunWith(AndroidJUnit4::class)
@@ -53,19 +51,17 @@ class CaptureProbeTest {
             assertEquals(if(index==1) 59047496L else 59047884L, score?.left)
             assertEquals(59189956L, score?.right)
             RosterScanner.create().use { scanner ->
-                scanner.start("yomp'd [YOMP]","[KRE] ELITE KOR")
-                repeat(3) {
-                    val latch=CountDownLatch(1)
-                    scanner.process(frames[index]) { latch.countDown() }
-                    assertTrue(latch.await(20,TimeUnit.SECONDS))
-                    test.waitForIdleSync()
+                val panel=requireNotNull(RosterScanner.findPanel(frames[index]))
+                repeat(40) {
+                    scanner.process(frames[index],panel,"[KRE] ELITE KOR")
+                    if(scanner.progress().total==0) Thread.sleep(150)
                 }
                 val p=scanner.progress()
-                report("screen=$index state=${p.state} members=${p.seen}/${p.total} online=${p.online} elapsed=${p.processingMs}ms")
+                report("screen=$index state=${p.state} members=${p.seen}/${p.total} online=${p.online}")
                 assertEquals(50,p.total)
                 assertEquals(6,p.seen)
                 assertEquals(1,p.online)
-                assertNotEquals(RosterScanner.State.COMPLETE,p.state)
+                assertEquals(RosterScanner.State.COUNTING,p.state)
             }
         }
         frames.forEach { it.recycle() }

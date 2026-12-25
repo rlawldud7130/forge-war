@@ -76,9 +76,11 @@ class ScoreRecognizer(private var config: JSONObject) {
         val leftRect = readRect(config.optJSONArray("left"), RectN(0.194, 0.143, 0.235, 0.022))
         val rightRect = readRect(config.optJSONArray("right"), RectN(0.583, 0.143, 0.231, 0.022))
 
-        val left = readCached(bitmap, leftRect, leftCache)
+        // The bar moves on phones with another aspect ratio. Follow it when it is visible.
+        val band = scoreBand(bitmap)
+        val left = readCached(bitmap, band?.let { leftRect.copy(y = it.first, h = it.second) } ?: leftRect, leftCache)
         leftCache = left
-        val right = readCached(bitmap, rightRect, rightCache)
+        val right = readCached(bitmap, band?.let { rightRect.copy(y = it.first, h = it.second) } ?: rightRect, rightCache)
         rightCache = right
         if (left == null || right == null) return missingDigits()
         val confidence = min(left.result.confidence, right.result.confidence)
@@ -119,6 +121,29 @@ class ScoreRecognizer(private var config: JSONObject) {
         val w = a.optDouble(2, fallback.w).coerceIn(0.02, 1.0)
         val h = a.optDouble(3, fallback.h).coerceIn(0.02, 1.0)
         return RectN(x, y, min(w, 1.0 - x), min(h, 1.0 - y))
+    }
+
+    /** Blue and red bar rows beside the digits, dimmed or not. Returns normalized top and height. */
+    private fun scoreBand(bitmap: Bitmap): Pair<Double, Double>? {
+        val w = bitmap.width
+        val h = bitmap.height
+        val leftX = (w * .182).toInt()
+        val rightX = (w * .825).toInt()
+        val wanted = (w * .045).toInt()..(w * .085).toInt()
+        var start = -1
+        for (y in (h * .04).toInt()..(h * .40).toInt()) {
+            val a = bitmap.getPixel(leftX, y)
+            val b = bitmap.getPixel(rightX, y)
+            val bar = Color.blue(a) >= 45 && Color.red(a) * 3 <= Color.blue(a) &&
+                Color.red(b) >= 55 && Color.green(b) * 100 <= Color.red(b) * 36
+            if (bar && start < 0) start = y
+            if (!bar && start >= 0) {
+                val size = y - start
+                if (size in wanted) return (start + size * .08) / h to size * .84 / h
+                start = -1
+            }
+        }
+        return null
     }
 
     /** An exact ROI fingerprint avoids repeating segmentation on unchanged score pixels. */
@@ -243,6 +268,12 @@ class ScoreRecognizer(private var config: JSONObject) {
                 bottom = max(bottom, gy)
             }
             if (bottom < top) return null
+            val shape = matchShape(gray, w, span, top, bottom)
+            if (shape != null) {
+                values.append(('0'.code + shape.first).toChar())
+                confidenceSum += shape.second
+                continue
+            }
             val glyph = BooleanArray(35)
             for (gy in 0 until 7) for (gx in 0 until 5) {
                 val sx0 = span.first + (gx * span.count() / 5)
@@ -264,13 +295,39 @@ class ScoreRecognizer(private var config: JSONObject) {
             val guess = matchDigit(glyph) ?: return null
             val match = if ((guess.first == 6 || guess.first == 9 || guess.first == 0) &&
                 twoLoops(cleaned, w, span, top, bottom)) 8 to guess.second else guess
-            if (match.second < 0.50) return null
+            if (match.second < 0.82) return null
             values.append(('0'.code + match.first).toChar())
             confidenceSum += match.second
         }
         val parsed = values.toString().toLongOrNull() ?: return null
         if (parsed > 9_999_999_999L) return null
         return DigitRead(parsed, (confidenceSum / digitSpans.size).toFloat())
+    }
+
+    /** Compares brightness with the game font. Unknown shapes continue to the coarse templates. */
+    private fun matchShape(gray: IntArray, stride: Int, span: IntRange, top: Int, bottom: Int): Pair<Int, Double>? {
+        val width = span.last - span.first + 1
+        val height = bottom - top + 1
+        val cells = DoubleArray(SHAPE_W * SHAPE_H)
+        for (cy in 0 until SHAPE_H) for (cx in 0 until SHAPE_W) {
+            // Exact area averages keep small phones and large phones comparable.
+            val x0 = cx * width.toDouble() / SHAPE_W; val x1 = (cx + 1) * width.toDouble() / SHAPE_W
+            val y0 = cy * height.toDouble() / SHAPE_H; val y1 = (cy + 1) * height.toDouble() / SHAPE_H
+            var sum = 0.0
+            for (y in y0.toInt()..min(height - 1, y1.toInt())) for (x in x0.toInt()..min(width - 1, x1.toInt())) {
+                val area = (min(x1, x + 1.0) - max(x0, x.toDouble())) * (min(y1, y + 1.0) - max(y0, y.toDouble()))
+                if (area > 0) sum += area * gray[(top + y) * stride + span.first + x]
+            }
+            cells[cy * SHAPE_W + cx] = sum / ((x1 - x0) * (y1 - y0))
+        }
+        if (!normalize(cells)) return null
+        var best = -1; var first = -1.0; var second = -1.0
+        for ((digit, shape) in shapes.withIndex()) {
+            var c = 0.0
+            for (i in cells.indices) c += cells[i] * shape[i]
+            if (c > first) { second = first; first = c; best = digit } else if (c > second) second = c
+        }
+        return if (first >= .84 && first - second >= .035) best to min(.99, .45 + first * .55) else null
     }
 
     private fun twoLoops(mask: BooleanArray, stride: Int, span: IntRange, top: Int, bottom: Int): Boolean {
@@ -360,6 +417,33 @@ class ScoreRecognizer(private var config: JSONObject) {
     internal fun cacheDiagnostics(): Pair<Int, Int> = regionCacheHits to glyphCache.size
 
     companion object {
+        private const val SHAPE_W = 10
+        private const val SHAPE_H = 14
+
+        private fun normalize(v: DoubleArray): Boolean {
+            val mean = v.average()
+            var power = 0.0
+            for (i in v.indices) { v[i] -= mean; power += v[i] * v[i] }
+            if (power < 1e-6) return false
+            val scale = 1 / kotlin.math.sqrt(power)
+            for (i in v.indices) v[i] *= scale
+            return true
+        }
+
+        // Digits 0-9 of the game font, 10x14 brightness cells in base 36, from supplied captures.
+        private val shapes: List<DoubleArray> = listOf(
+            "38nwxywm825qxxyzxym5jxxwnpwywhtxxl13kywpxyv521bwxwxyu3426wxxwyu2644wxxwyv3653wxyxzv3336wxxxyva10eyxtqxyo35qzxogxyyuvzzxa4myxyyzyk326irxxrh42",
+            "5djrwyyyworyzzyyyxxwxyxxyyyxywtvsqswyyyx5621jvyxyx3112lwxxyxca22kvxxyxeb21juxxyxc911lwxxyxa911lwxxyx8910lwxxyx7810lwyxyy8810kvxxyxdc30bqxxyx",
+            "1ivxxwtj60gzzzzzyyt9kzxvvyzyyq8ma56gxyyx002825tyyxlhmb2hyyyuup71bxyyygg32cxyyyl012hxyyxl303myyyvg211pzzzs82122xzzztqrqqqxyyyyyyzzypxxxxxxyyw",
+            "7mvxxwuk71qzzzzzzzu6pxtstxzzzn59000bxzzs100007xzzp35rrsvzzwa2bzzzzzyf029xyyzzzvb31abbhwzzt100000ozzyni401avzzxyzxvvyzzzruzzzzzzzu86itvwvqg41",
+            "fe62lwyr33fa1dvwxx81e44qxyyy8171jxwtxx711avyqixx733oyxehxx72fwxo3hyy70qzwe2hxya2vxvnmrxwpkxxxxxxxwxwruvvvwyxvu5abaapyxh701100myx9088871jxx82",
+            "hwyyyyyyzkqzyyyyyyzktzyuqqqqpcuyyk434331vyxi675311vyxuvywse2vyxxyxyywgqxxutwyyyt9gha7fuxxw110004oxyyjf622bsyyxxwsppsxyysvyxxxxyytfisvxxwvqf4",
+            "52esxxxwn63hyyyyyyzdbwzzvppqt8kyyua11162uyxk7dd911wyxsvxxwk3yxyyzzyyxlyyxwppvyyvxyyk21hyyyvyyh00axzzryyq62kyyxhwyytsxyzr5nyyyyyyuc35jtxwvpb2",
+            "vyyxyxxyzuyzzyyyyzzxrtssstxxyx33333cvxyt67612qyyxggf90ayzyt5ge31pzzzi1da09xyyw71a51myyzo13619wyxxd0831nyyyr33c18vyzxf0ad0cxyys62dc27tyyj06fb",
+            "3guyyyyvi3ewxxxzwyxesyyuhkuxzquxwk10myzvsxxo46qyyrmwyxqrzyue8ryxxxxyo3atyxwtxyveszxrcbrxyuzyxd00gxzyyvye23fwyywxxtlnvzyvkvxxwwxyyj4kuwxyvtj3",
+            "5ivzxyysa2hwxyyyyyq6syyrkmwxxhvywd23kyytxxu900fwxxxyxi65kxyxtyyxrqvyxxiyyxwzyxyx4isvtrpxxx128bb7hyxv47334bqxyogupoqvyxvakzxxyyyxi3bqwyxvsj32"
+        ).map { text -> DoubleArray(text.length) { Character.digit(text[it], 36).toDouble() }.also { normalize(it) } }
+
         private val templates: List<GlyphTemplate> = listOf(
             0 to "01110111101101111011110111111101110",
             1 to "01111111110001100011000110001100011",

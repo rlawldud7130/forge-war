@@ -5,11 +5,14 @@ import time
 from collections import deque
 from dataclasses import dataclass, field
 
-from .models import Config, Metrics, now, uid
+from .models import Config, Metrics, OWN_GUILD, now, uid
 from .survey import Survey
 
 HEALTH_MS = 420
 REVIEW_MS = 2500
+# One sender can settle a large change by repeating plausible scores for this long.
+SOLO_JUMP_MS = 1200
+SOLO_DROP_MS = 5000
 
 
 @dataclass(eq=False)
@@ -33,6 +36,7 @@ class Peer:
     last_cmd: int = 0
     last_msg: int = field(default_factory=now)
     last_points: tuple = ()
+    streak: tuple = ()  # started, last, reports, pair
     queue: deque = field(default_factory=deque)
     urgent: deque = field(default_factory=deque)
     wake: asyncio.Event = field(default_factory=asyncio.Event)
@@ -78,6 +82,7 @@ class Relay:
         self.events = {}
         self.idle_logins = {}
         self.last_switch = None
+        self.last_order = 0
         self.guard = False
         self.survey = Survey(self)
 
@@ -87,7 +92,7 @@ class Relay:
             self.config = Config.model_validate_json(rows[0]["value"])
         rows = await self.db.read("SELECT * FROM wars WHERE end IS NULL ORDER BY war DESC LIMIT 1")
         if not rows:
-            self.new_war(["[KRE] ELITE KOR", "yomp'd [YOMP]"])
+            self.new_war([OWN_GUILD, "yomp'd [YOMP]"])
             return
         w = rows[0]
         self.war = w["war"]
@@ -95,6 +100,10 @@ class Relay:
         await self.survey.restore()
         self.guilds = json.loads(w["guilds"])
         self.command = json.loads(w["command"] or "null")
+        if self.command:
+            self.last_order = self.command["sentAt"]
+            if self.command["action"] == "clear":
+                self.command = None
         self.score = json.loads(w["score"] or "null")
         self.last_seen = w["lastSeen"] or 0
         rows = await self.db.read("SELECT payload FROM events WHERE war=? AND kind='score' ORDER BY rowid DESC LIMIT 360", self.war)
@@ -120,6 +129,7 @@ class Relay:
         for p in self.peers:
             p.seen = 0
             p.last_points = ()
+            p.streak = ()
         self.db.enqueue("INSERT INTO wars(war,guilds,start) VALUES(?,?,?)", self.war, json.dumps(guilds), at)
         self.publish()
 
@@ -235,24 +245,39 @@ class Relay:
             return "지휘 권한이 없습니다"
         if at-p.last_cmd < 120 or not -150 <= at-cmd.sentAt <= 2000 or cmd.sentAt < self.started-150:
             return "만료되었거나 너무 잦은 명령"
-        if self.command and cmd.sentAt <= self.command["sentAt"]:
+        if cmd.sentAt <= self.last_order:
             return "이전 명령"
         p.last_cmd = at
-        self.command = dict(id=uid(), action=cmd.action, by=p.name, at=at, sentAt=cmd.sentAt)
+        self.last_order = cmd.sentAt
+        event = dict(id=uid(), action=cmd.action, by=p.name, at=at, sentAt=cmd.sentAt)
+        # "clear" returns every screen to the normal state. It stays in the log.
+        self.command = None if cmd.action == "clear" else event
         self.publish(urgent=True)
-        self.remember("command", self.command)
+        self.remember("command", event)
         self.metrics.add("commandIngressMs", at-cmd.sentAt)
         return None
 
     def confirm(self, p, pair, at, reset):
         self.votes = {k: v for k, v in self.votes.items() if at-v[1] <= REVIEW_MS}
-        self.votes[p.principal or p.name] = (pair, at)
+        # Guests share one principal, so each login is a separate witness.
+        self.votes[p.token_hash or p.name] = (pair, at)
         self.pending = dict(left=pair[0], right=pair[1])
-        if sum(v[0] == pair for v in self.votes.values()) < 2:
+        if (sum(v[0] == pair for v in self.votes.values()) < 2 and
+                not self.settled(p, pair, at, SOLO_DROP_MS if reset else SOLO_JUMP_MS)):
             return False
         if reset:
-            self.new_war(["우리 길드", "상대 길드"], auto=True)
+            own = self.guilds[0] if self.guilds[0] != "우리 길드" else OWN_GUILD
+            self.new_war([own, "상대 길드"], auto=True)
         return True
+
+    def settled(self, p, pair, at, wait):
+        """A lone sender keeps reporting a consistent score and no other sender disagrees."""
+        old = p.streak
+        steady = old and at-old[1] <= 1000 and all(0 <= b-a <= self.config.maxJump for a, b in zip(old[3], pair))
+        p.streak = (old[0], at, old[2]+1, pair) if steady else (at, at, 1, pair)
+        if any(o is not p and self.healthy(o, at) for o in self.peers):
+            return False
+        return at-p.streak[0] >= wait and p.streak[2] >= 5
 
     def points(self, p, s, at):
         age = at-s.capturedAt
@@ -275,8 +300,10 @@ class Relay:
                 if not reset:
                     if max(delta) < 0 and at-self.last_seen > HEALTH_MS:
                         self.pending = dict(left=s.left, right=s.right)
-                    return "점수 감소, 전쟁 전환 확인 필요"
-                if not self.confirm(p, pair, at, True):
+                    # A wrong high reading must not block every later score.
+                    if not self.settled(p, pair, at, SOLO_DROP_MS):
+                        return "점수 감소, 전쟁 전환 확인 필요"
+                elif not self.confirm(p, pair, at, True):
                     return "새 전쟁 교차 확인 중"
             elif s.capturedAt < previous["capturedAt"]-100:
                 return "지난 프레임"
@@ -289,6 +316,7 @@ class Relay:
         p.delay = .8*p.delay + .2*delay if p.seen else delay
         p.seen = self.last_seen = at
         p.last_points = pair
+        p.streak = ()
         if changed:
             self.pending = None
             self.votes.clear()

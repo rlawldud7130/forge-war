@@ -6,117 +6,76 @@ import android.graphics.Color
 import android.graphics.Paint
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class RosterScannerTest {
-    @Test
-    fun requiresGreenPixelsForOnlineMarker() {
+    private val own = "[KRE] ELITE KOR"
+    private val header = listOf("yomp'd [YOMP]", "회원: 50/50")
+
+    @Test fun countsEveryMemberOnceWhileScrolling() {
         val scanner = RosterScanner.createForTests()
-        val bitmap = Bitmap.createBitmap(100, 100, Bitmap.Config.ARGB_8888)
+        repeat(2) { scanner.header(header, own) }
+        val end = 50 * 113 - 799 + 20
+        var y = 0
+        while (true) {
+            val screen = list(minOf(y, end))
+            val panel = RosterScanner.findPanel(screen)
+            assertNotNull(panel)
+            repeat(2) { scanner.process(screen, panel!!, own) }
+            screen.recycle()
+            if (y >= end) break
+            y += 170
+        }
+        assertEquals(RosterScanner.Progress(RosterScanner.State.COMPLETE, 50, 50, 10), scanner.progress())
+        scanner.close()
+    }
+
+    @Test fun skipsOurOwnListAndCoveredCards() {
+        val scanner = RosterScanner.createForTests()
+        val screen = list(0)
+        val panel = requireNotNull(RosterScanner.findPanel(screen))
+        assertEquals(7, RosterScanner.readCards(screen, panel).size)
+        assertEquals(6, RosterScanner.readCards(screen, panel, listOf(intArrayOf(300, 600, 500, 620))).size)
+        scanner.header(listOf("[KRE] ELITE KOR", "회원: 49/50"), own)
+        repeat(3) { scanner.process(screen, panel, own) }
+        assertEquals(RosterScanner.State.OWN_GUILD, scanner.progress().state)
+        assertEquals(0, scanner.progress().seen)
+        screen.recycle()
+        val other = Bitmap.createBitmap(709, 1536, Bitmap.Config.ARGB_8888)
+        Canvas(other).drawColor(Color.WHITE)
+        assertNull(RosterScanner.findPanel(other))
+        other.recycle()
+        scanner.close()
+    }
+
+    private fun list(scroll: Int): Bitmap {
+        val bitmap = Bitmap.createBitmap(709, 1536, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
-        canvas.drawColor(Color.DKGRAY)
-        val onlineLine = RosterScanner.RosterLine("온라인", 20, 20, 80, 44)
-        val paint = Paint().apply { color = Color.rgb(20, 230, 30) }
-        canvas.drawRect(20f, 20f, 80f, 44f, paint)
-        assertTrue(scanner.greenMarkerMatches(bitmap, onlineLine))
-        canvas.drawColor(Color.DKGRAY)
-        assertFalse(scanner.greenMarkerMatches(bitmap, onlineLine))
-        bitmap.recycle()
-        scanner.close()
-    }
-
-    @Test
-    fun confirmsRowsAcrossFramesAndRequiresManualOverlapForCompletion() {
-        val scanner = RosterScanner.createForTests()
-        scanner.start("Opponent Guild", "Our Guild")
-        val width = 709
-        val height = 1536
-        val all = (0 until 50).map { "SyntheticMember%02d".format(it) }
-        var progress = submit(scanner, frame(all.take(3), 0), width, height)
-        assertEquals(RosterScanner.State.WAITING_FOR_CONFIRMATION, progress.state)
-        progress = submit(scanner, frame(all.take(3), 0), width, height)
-        assertEquals(0, progress.seen)
-        progress = submit(scanner, frame(all.take(3), 0), width, height)
-        assertEquals(3, progress.seen)
-        assertEquals(1, progress.online)
-        assertEquals(RosterScanner.State.CONTINUE_MANUAL_SCROLL, progress.state)
-
-        for (start in 1 until 48) {
-            val visible = all.subList(start - 1, minOf(start + 3, all.size))
-            progress = submit(scanner, frame(visible, -1), width, height)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        fun box(l: Int, t: Int, r: Int, b: Int, color: Int) {
+            paint.color = color
+            canvas.drawRect(l.toFloat(), t.toFloat(), r.toFloat(), b.toFloat(), paint)
         }
-        assertEquals(49, progress.seen)
-        progress = submit(scanner, frame(all.takeLast(4), -1), width, height)
-        assertEquals(50, progress.seen)
-        assertEquals(RosterScanner.State.VERIFY_COMPLETE, progress.state)
-        progress = submit(scanner, frame(all.takeLast(4), -1), width, height)
-        assertEquals(50, progress.seen)
-        assertEquals(RosterScanner.State.COMPLETE, progress.state)
-        assertFalse(progress.message.contains("SyntheticMember"))
-        scanner.close()
-    }
-
-    @Test
-    fun rejectsWrongGuildAndViewportWithoutOverlap() {
-        val scanner = RosterScanner.createForTests()
-        scanner.start("Opponent Guild", "Our Guild")
-        val wrong = frame(listOf("SyntheticMember01"), -1).map {
-            if (it.text == "Opponent Guild") it.copy(text = "Our Guild") else it
+        box(64, 419, 645, 1218, Color.rgb(253, 253, 253))
+        for (i in 0 until 50) {
+            val top = 419 + 20 + i * 113 - scroll
+            box(90, top, 619, top + 100, Color.rgb(232, 232, 232))
+            paint.color = Color.BLACK
+            paint.textSize = 24f
+            canvas.drawText("Member%02d".format(i), 191f, top + 34f, paint)
+            canvas.drawText("${100 + i * 17}t", 226f, top + 62f, paint)
+            paint.textSize = 16f
+            paint.color = if (i % 5 == 0) Color.rgb(20, 190, 30) else Color.GRAY
+            canvas.drawText(if (i % 5 == 0) "온라인" else "${i}분 전", 191f, top + 82f, paint)
         }
-        var progress = submit(scanner, wrong, 709, 1536)
-        assertEquals(RosterScanner.State.WAITING_FOR_OPPONENT, progress.state)
-        assertEquals(0, progress.seen)
-
-        val first = frame(listOf("SyntheticMember01", "SyntheticMember02", "SyntheticMember03"), -1)
-        submit(scanner, first, 709, 1536)
-        submit(scanner, first, 709, 1536)
-        submit(scanner, first, 709, 1536)
-        val jumped = frame(listOf("SyntheticMember20", "SyntheticMember21", "SyntheticMember22"), -1)
-        progress = submit(scanner, jumped, 709, 1536)
-        assertEquals(RosterScanner.State.RECHECK_OVERLAP, progress.state)
-        assertEquals(3, progress.seen)
-        scanner.close()
-    }
-
-    @Test
-    fun currentMembershipIsNotCapacityAndCannotChangeMidSurvey() {
-        val scanner = RosterScanner.createForTests()
-        fun group(n: Int) = frame(listOf("Alpha", "Bravo", "Charlie"), 1).map {
-            if (it.text.contains("50/50")) it.copy(text = "회원 $n/50") else it
-        }
-        scanner.start("Opponent Guild", "Our Guild")
-        repeat(4) { submit(scanner,group(3),709,1536) }
-        assertEquals(RosterScanner.State.COMPLETE,scanner.progress().state)
-        assertEquals(3,scanner.progress().seen)
-        assertEquals(1,scanner.progress().online)
-        scanner.start("Opponent Guild", "Our Guild")
-        repeat(4) { submit(scanner,group(4),709,1536) }
-        assertFalse(scanner.progress().state==RosterScanner.State.COMPLETE)
-        assertEquals(RosterScanner.State.RESTART_REQUIRED,submit(scanner,group(3),709,1536).state)
-        scanner.stop()
-        assertEquals(0,submit(scanner,group(3),709,1536).seen)
-        scanner.close()
-    }
-
-    private fun submit(scanner: RosterScanner, lines: List<RosterScanner.RosterLine>, width: Int, height: Int) =
-        scanner.ingestLines(lines, width, height) { line -> line.text == "온라인" }
-
-    private fun frame(names: List<String>, onlineIndex: Int): List<RosterScanner.RosterLine> {
-        val lines = mutableListOf(
-            RosterScanner.RosterLine("Opponent Guild", 200, 305, 400, 330),
-            RosterScanner.RosterLine("Members: 50/50", 200, 360, 400, 382)
-        )
-        for ((index, name) in names.withIndex()) {
-            val top = 500 + index * 44
-            lines.add(RosterScanner.RosterLine(name, 190, top, 400, top + 24))
-            val statusTop = top + 26
-            val status = if (index == onlineIndex) "온라인" else "8시간 전"
-            lines.add(RosterScanner.RosterLine(status, 190, statusTop, 250, statusTop + 14))
-        }
-        return lines
+        box(0, 0, 709, 258, Color.rgb(33, 59, 71))
+        box(64, 258, 645, 419, Color.rgb(67, 73, 94))
+        box(64, 1218, 645, 1284, Color.rgb(69, 73, 89))
+        box(0, 1284, 709, 1536, Color.rgb(16, 17, 24))
+        return bitmap
     }
 }

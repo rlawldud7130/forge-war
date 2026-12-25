@@ -32,7 +32,7 @@ foreach ($file in 'Dockerfile','requirements.txt','.dockerignore','wheels\.keep'
 }
 foreach ($dir in 'web','server') {
   foreach ($file in Get-ChildItem -LiteralPath "$base\$dir" -File) {
-    if ($file.Extension -in '.py','.css','.js','.html','.mp3','.svg') {Copy-CheckedProjectFile $file.FullName (Join-Path "$target\$dir" $file.Name)}
+    if ($file.Extension -in '.py','.css','.js','.html','.mp3','.svg','.png','.json') {Copy-CheckedProjectFile $file.FullName (Join-Path "$target\$dir" $file.Name)}
   }
 }
 if ($Wheelhouse) {

@@ -32,3 +32,4 @@ android/artifacts/
 .idea/
 .vscode/
 video/
+release.log

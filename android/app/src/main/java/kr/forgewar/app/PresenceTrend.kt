@@ -11,7 +11,7 @@ import org.json.JSONObject
 
 /** Aggregate history lives in memory only. No roster identities are retained. */
 object PresenceTrend {
-    private data class Sample(val time: Long, val online: Int, val total: Int)
+    private data class Sample(val time: Long, val online: Int, val total: Int, val seen: Int = total)
     private val points = mutableListOf<Sample>()
     private var war = -1
     private var delta = 0L
@@ -38,7 +38,7 @@ object PresenceTrend {
         val row = state.optJSONObject("online") ?: return
         val at = row.optLong("at")
         if (points.lastOrNull()?.time != at) {
-            points.add(Sample(at, row.optInt("online"), row.optInt("total")))
+            points.add(Sample(at, row.optInt("online"), row.optInt("total"), row.optInt("seen", row.optInt("total"))))
             if (points.size > 240) points.removeAt(0)
         }
     }
@@ -51,7 +51,8 @@ object PresenceTrend {
             secs < 3600 -> "${secs/60}분 전"
             else -> "${secs/3600}시간 전"
         }
-        return "상대 온라인 ${p.online}/${p.total} · $ago"
+        val part = if (p.seen < p.total) "(${p.seen}명 확인) " else ""
+        return "적 온라인 ${p.online}/${p.total} $part· $ago"
     }
 
     class Panel(c: Context): LinearLayout(c) {
@@ -85,7 +86,7 @@ object PresenceTrend {
             addView(summary)
             addView(plot, LayoutParams(LayoutParams.MATCH_PARENT, (88*scale).toInt()))
             plot.visibility=GONE
-            plot.contentDescription="상대 온라인 인원 변화"
+            plot.contentDescription="적 온라인 인원 변화"
             summary.setOnClickListener { plot.visibility = if(plot.visibility==GONE) VISIBLE else GONE }
             refresh()
         }

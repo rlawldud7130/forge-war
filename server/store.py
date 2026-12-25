@@ -84,6 +84,7 @@ class Store:
             await self.db.execute("DELETE FROM errors WHERE at<? OR rowid NOT IN (SELECT rowid FROM errors ORDER BY rowid DESC LIMIT 1000)", (cutoff,))
 
     async def authenticate(self, credentials):
+        # Older apps still send a nickname. The label issued with an officer code is used instead.
         display, code = credentials.display, credentials.code
         guild = "sha256:"+digest(code) if self.cfg.code.startswith("sha256:") else code
         failure = HTTPException(401, "접속코드를 확인하세요")
@@ -91,10 +92,12 @@ class Store:
         if hmac.compare_digest(guild.encode(), self.cfg.code.encode()):
             role, principal = "member", "m."+digest(display)[:24]
         elif code.startswith("officer_"):
-            rows = await self.read("SELECT name FROM users WHERE role='officer' AND hash=?", digest(code))
+            rows = await self.read("SELECT name,alias FROM users LEFT JOIN aliases ON id=name WHERE role='officer' AND hash=?", digest(code))
             if not rows:
                 raise failure
             role, principal = "officer", rows[0]["name"]
+            if display == "길드원":
+                display = rows[0]["alias"] if rows[0]["alias"] not in (None, "길드원") else "간부"
         else:
             async with self.slots:
                 try:
@@ -102,17 +105,40 @@ class Store:
                 except VerificationError:
                     raise failure
             role, principal = "admin", self.cfg.admin
+            if display == "길드원":
+                display = "관리자"
+        return await self.session(role, principal, display, code)
+
+    async def guest(self):
+        """Open read/send access. A guest never receives command or administration rights."""
+        return await self.session("member", "guest", f"길드원 {secrets.randbelow(9000)+1000}")
+
+    async def session(self, role, principal, display, code=""):
+        failure = HTTPException(401, "접속코드를 확인하세요")
         token = secrets.token_urlsafe(32)
         expires = now()+7*86400000
         async with self.lock:
             if role == "member":
                 await self.db.execute("INSERT OR IGNORE INTO users VALUES (?,NULL,'member')", (principal,))
-                await self.db.execute("INSERT OR REPLACE INTO aliases VALUES (?,?)",(principal,display))
+                await self.db.execute("INSERT OR REPLACE INTO aliases VALUES (?,?)",(principal,display if code else "길드원"))
             if role == "officer" and not await self.read("SELECT 1 FROM users WHERE name=? AND hash=? AND role='officer'", principal,digest(code)):
                 raise failure
             await self.db.execute("INSERT INTO sessions VALUES (?,?,?)", (digest(token),principal,expires))
             await self.db.execute("INSERT INTO displayed VALUES (?,?)", (digest(token),display))
         return dict(token=token,name=display,role=role,expires=expires)
+
+    async def add_officer(self, label):
+        code, key = "officer_"+secrets.token_urlsafe(20), "o."+secrets.token_urlsafe(14)
+        async with self.lock:
+            await self.db.execute("BEGIN IMMEDIATE")
+            try:
+                await self.db.execute("INSERT INTO users VALUES (?,?,'officer')", (key,digest(code)))
+                await self.db.execute("INSERT INTO aliases VALUES (?,?)", (key,label))
+                await self.db.commit()
+            except BaseException:
+                await self.db.rollback()
+                raise
+        return code
 
     async def change_role(self, principal, role):
         code = "officer_"+secrets.token_urlsafe(20) if role=="officer" else None

@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
 
-from .models import Auth, Command, Config, Login, Mode, Ping, Render, Role, Score, Settings, War, now
+from .models import Auth, Command, Config, Login, Mode, Officer, Ping, Render, Role, Score, Settings, War, now
 from .relay import Peer, Relay
 from .store import Store, digest
 
@@ -133,7 +133,7 @@ def create_app(settings=None):
         response = await call_next(request)
         response.headers.update({"Cache-Control":"no-store", "X-Content-Type-Options":"nosniff",
             "Referrer-Policy":"no-referrer", "X-Frame-Options":"DENY",
-            "Content-Security-Policy":"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' "+cfg.origin.replace("http", "ws", 1)+"; media-src 'self'; img-src 'self' data:; frame-ancestors 'none'; object-src 'none'; base-uri 'none'"})
+            "Content-Security-Policy":"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' "+cfg.origin.replace("http", "ws", 1)+"; media-src 'self'; img-src 'self' data:; manifest-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'"})
         return response
 
     async def authorized(request: Request):
@@ -166,6 +166,15 @@ def create_app(settings=None):
         relay.touch_login(digest(session["token"]))
         return session
 
+    @app.post("/api/guest")
+    async def guest(request: Request):
+        # DSM proxies every visitor through one address, so this limit is shared by the guild.
+        if not limiter.allow(("guest", request.client.host), 120):
+            raise HTTPException(429, "접속이 몰리고 있습니다. 잠시 후 다시 시도하세요")
+        session = await db.guest()
+        relay.touch_login(digest(session["token"]))
+        return session
+
     @app.get("/api/me")
     async def me(request: Request, user=Depends(authorized)):
         relay.touch_login(digest(request.headers["authorization"][7:]))
@@ -191,6 +200,10 @@ def create_app(settings=None):
         relay.touch_login(digest(request.headers["authorization"][7:]))
         return dict(system=system, state=relay.state(), senders=relay.senders(), metrics=relay.metrics.summary(),
                     config=relay.config.model_dump(), onlineHistory=list(relay.survey.history), pending=relay.pending, **await db.reports())
+
+    @app.post("/api/admin/officer")
+    async def officer(data: Officer, user=Depends(admin)):
+        return dict(ok=True, code=await db.add_officer(data.label))
 
     @app.post("/api/admin/role")
     async def role(data: Role, user=Depends(admin)):
@@ -279,6 +292,11 @@ def create_app(settings=None):
                             peer.put(dict(type="survey", ok=False, reason="요청이 너무 잦습니다"))
                         else:
                             relay.survey.request(peer, kind, obj)
+                    elif kind == "roster":
+                        if not rate.allow("survey", 10, 5):
+                            peer.put(dict(type="roster", ok=False, reason="요청이 너무 잦습니다"))
+                        else:
+                            relay.survey.roster(peer, obj)
                     elif kind == "render":
                         relay.render(peer, Render(**obj))
                     else:

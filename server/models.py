@@ -32,6 +32,20 @@ class Login(Strict):
         return "".join(c for c in self.name if c.isprintable()).strip()[:40] or "길드원"
 
 
+OWN_GUILD = "[KRE] ELITE KOR"
+
+
+class Officer(Strict):
+    label: str = Field(min_length=1, max_length=40)
+
+    @model_validator(mode="after")
+    def clean(self):
+        self.label = "".join(c for c in self.label if c.isprintable()).strip()
+        if not self.label:
+            raise ValueError("간부 이름을 입력하세요")
+        return self
+
+
 class Role(Strict):
     name: str
     role: Literal["officer", "member"]
@@ -119,7 +133,7 @@ class Score(Event):
 
 
 class Command(Event):
-    action: Literal["hold", "fire"]
+    action: Literal["hold", "fire", "clear"]
     sentAt: int
 
 

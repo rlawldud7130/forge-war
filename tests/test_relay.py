@@ -227,6 +227,125 @@ def test_live_logins_deduplicate_connections_and_remove_pip(tmp_path):
         assert relay.state()["teamOnline"] == 0
         relay.touch_login("idle")
         assert relay.state(now()+17000)["teamOnline"] == 0
-        assert "pipBtn" not in c.get("/").text
+        page = c.get("/").text
+        assert "pipBtn" not in page and "<input" not in page and "authForm" not in page
         assert c.post("/api/video/offer",json={}).status_code == 404
         assert Config(markers=[dict(x=0.1, y=0.2, color="#ffffff", tolerance=25)]).markers == []
+
+
+def test_guest_access_and_officer_labels(tmp_path):
+    cfg = params(tmp_path)
+    with TestClient(create_app(cfg)) as c:
+        def bearer(session):
+            return {"Authorization":"Bearer "+session["token"]}
+        a, b = (c.post("/api/guest", json={}).json() for _ in range(2))
+        assert a["role"] == b["role"] == "member" and a["token"] != b["token"]
+        me = c.get("/api/me", headers=bearer(a)).json()
+        assert me["teamOnline"] == 2 and me["name"].startswith("길드원 ")
+        assert c.get("/api/admin", headers=bearer(a)).status_code == 403
+        assert c.post("/api/admin/officer", headers=bearer(a), json={"label":"x"}).status_code == 403
+        root = c.post("/api/login", json={"code":cfg.admin_code}).json()
+        assert root["role"] == "admin" and root["name"] == "관리자"
+        assert c.post("/api/admin/officer", headers=bearer(root), json={"label":"  "}).status_code == 422
+        code = c.post("/api/admin/officer", headers=bearer(root), json={"label":"철수"}).json()["code"]
+        # Version 0.1.3 still submits its default nickname.
+        for body in ({"code":code}, {"code":code,"name":"길드원"}):
+            officer = c.post("/api/login", json=body).json()
+            assert officer["role"] == "officer" and officer["name"] == "철수"
+        with c.websocket_connect("/ws") as guest, c.websocket_connect("/ws") as chief:
+            ws_login(guest, a["token"])
+            ws_login(chief, officer["token"])
+            guest.send_json(dict(type="command", action="fire", seq=1, sentAt=now()))
+            assert not wait_message(guest, "ack")["ok"]
+            chief.send_json(dict(type="command", action="fire", seq=1, sentAt=now()))
+            assert wait_message(guest, "state", lambda m:m["command"])["command"]["by"] == "철수"
+
+
+def test_any_sender_reports_the_scrolled_roster(tmp_path):
+    with TestClient(create_app(params(tmp_path))) as c:
+        token = c.post("/api/guest", json={}).json()["token"]
+        with c.websocket_connect("/ws") as ws:
+            ws_login(ws, token)
+            def send(**change):
+                ws.send_json({**dict(type="roster",war=1,online=7,total=50,seen=45,completedAt=now()), **change})
+                return wait_message(ws, "roster")
+            assert not send(seen=30)["ok"]
+            assert not send(online=46)["ok"]
+            assert not send(war=2)["ok"]
+            assert not send(names=["forbidden"])["ok"]
+            assert not send(completedAt=now()-20000)["ok"]
+            assert send()["ok"]
+            online = wait_message(ws, "state", lambda m:m["online"])["online"]
+            assert (online["online"], online["seen"], online["total"]) == (7, 45, 50)
+            survey = c.app.state.relay.survey
+            survey.latest["at"] -= 4000
+            assert send(seen=50, online=8)["ok"]
+            survey.latest["at"] -= 4000
+            assert not send(seen=49)["ok"]
+            ws.send_json(dict(type="mode", tx=False, rx=True))
+            assert not send(seen=50)["ok"]
+
+
+@pytest.mark.asyncio
+async def test_one_sender_can_follow_a_large_change(tmp_path, monkeypatch):
+    from server import relay as module
+    db = Store(params(tmp_path))
+    await db.start()
+    clock = [now()]
+    monkeypatch.setattr(module, "now", lambda: clock[0])
+    try:
+        r = Relay(db)
+        await r.restore()
+        solo = join(r, "solo")
+        def report(peer, left, right):
+            clock[0] += 200
+            return r.handle(peer, Score(seq=peer.seq+1,left=left,right=right,confidence=.98,capturedAt=clock[0]-5,ocrMs=1,captureMs=1),False)
+        assert not report(solo, 4000000, 2700000)
+        results = [report(solo, 9000000+i*10, 5000000) for i in range(8)]
+        assert results[0] and results[4] and results[-1] is None
+        assert r.score["left"] == 9000070
+        # An erroneous high value heals after five steady seconds instead of blocking the war.
+        results = [report(solo, 4100000, 2800000) for _ in range(27)]
+        assert all(results[:25]) and results[-1] is None and r.war == 1
+        # With another healthy witness, one sender alone cannot force the jump.
+        other = join(r, "other")
+        for _ in range(12):
+            assert not report(other, 4100000, 2800000)
+            assert report(solo, 7000000, 2800000)
+        assert r.score["left"] == 4100000
+        # Unstable digits never settle.
+        other.tx = False
+        assert all(report(solo, 7000000 if i%2 else 900000000, 2800000) for i in range(40))
+        # A new war needs the pause and keeps our guild name.
+        clock[0] += r.cfg.reset_gap*1000+1000
+        results = [report(solo, 100+i, 90) for i in range(28)]
+        assert results[-1] is None and r.war == 2 and r.guilds[0] == "[KRE] ELITE KOR"
+    finally:
+        await db.close()
+
+
+@pytest.mark.asyncio
+async def test_clear_returns_to_normal_and_survives_restart(tmp_path):
+    db = Store(params(tmp_path))
+    await db.start()
+    try:
+        r = Relay(db)
+        await r.restore()
+        chief, member = join(r, "chief", "officer"), join(r, "member")
+        stamp = now()
+        def order(p, action, at):
+            p.last_cmd = 0
+            return r.handle(p, Command(seq=p.seq+1, sentAt=at, action=action), True)
+        assert not order(chief, "fire", stamp)
+        assert order(member, "clear", stamp+1) and r.command["action"] == "fire"
+        assert not order(chief, "clear", stamp+2)
+        assert r.state()["command"] is None
+        assert order(chief, "fire", stamp+1)
+        await db.q.join()
+        again = Relay(db)
+        await again.restore()
+        assert again.command is None and again.last_order == stamp+2
+        assert [c["action"] for c in (await db.reports())["commands"]] == ["clear", "fire"]
+        assert not order(chief, "hold", stamp+3) and r.command["action"] == "hold"
+    finally:
+        await db.close()

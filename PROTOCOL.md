@@ -15,3 +15,10 @@ Manual roster review is opt-in and client-local. No gesture actions, no roster n
 - An authenticated tx admin/officer sends {type:"surveyStart",war}. Server issues {type:"survey",ok:true,phase:"started",ticket}. This reserves the current war for one connection, maximum 180 s.
 - {type:"surveyCancel",ticket} → phase "cancelled". Disconnect, loss of role or tx, expiry and war change invalidate the reservation.
 - {type:"surveyDone",ticket,completedAt,online,total,unique} → phase "done" only when 0 <= online <= total == unique and completion is recent. Failure {type:"survey",ok:false,reason}. Only complete aggregate results enter the chart. This constraint cannot independently prove the accuracy of an untrusted phone.
+
+Added in relay 1.4:
+- POST /api/guest {} → same shape as login, role "member". No code. Rate limited. Guests can send scores and roster counts, never commands. The shared guild code still works for older apps.
+- POST /api/admin/officer {label} → {ok:true,code}. The label is shown as the author of commands.
+- Any tx client may send {type:"roster",war,online,total,seen,completedAt} without a reservation. Accepted when online <= seen <= total and seen is at least 80% of total. Reply {type:"roster",ok,reason}. state.online gains seen. The surveyStart/surveyDone flow remains for app 0.1.3.
+- Relay 1.5: command action "clear" (officer/admin) sets state.command to null on every client.
+- A lone sender may settle a change above maxJump after 1.2 s of consistent reports, and a decrease after 5 s. With another healthy sender two matching reports are required.

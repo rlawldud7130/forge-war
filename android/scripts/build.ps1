@@ -25,8 +25,9 @@ try {
 } finally { Pop-Location }
 if ($Action -eq 'Debug') {
     $Artifact = Join-Path $Stage 'app\build\outputs\apk\debug\app-debug.apk'
+    $Version = [regex]::Match([IO.File]::ReadAllText((Join-Path $Source 'app\build.gradle.kts')), 'versionName = "([^"]+)"').Groups[1].Value
     $OutDir = Join-Path $Source 'artifacts'
     New-Item -ItemType Directory -Force $OutDir | Out-Null
-    Copy-Item -LiteralPath $Artifact -Destination (Join-Path $OutDir 'forge-war-0.1.3.apk') -Force
-    Write-Output "APK: $(Join-Path $OutDir 'forge-war-0.1.3.apk')"
+    Copy-Item -LiteralPath $Artifact -Destination (Join-Path $OutDir "forge-war-$Version.apk") -Force
+    Write-Output "APK: $(Join-Path $OutDir "forge-war-$Version.apk")"
 }

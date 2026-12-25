@@ -34,6 +34,7 @@ object OverlayOptions {
         val yKey = key + "DragY"
 
         // LayoutParams uses the available frame when FLAG_LAYOUT_IN_SCREEN is absent.
+        @Suppress("RtlHardcoded")
         params.gravity = Gravity.TOP or Gravity.LEFT
         params.flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
         fun limits(): Pair<Int,Int> {
@@ -58,11 +59,12 @@ object OverlayOptions {
         }
         fun restore() {
             val bounds = limits()
-            val x = (bounds.first * p.getFloat(xKey,.5f)).roundToInt()
+            val x = (bounds.first * p.getFloat(xKey,when(key) { "status" -> 0f; "score" -> 1f; else -> .5f })).roundToInt()
             val y = when {
                 p.contains(yKey) -> (bounds.second * p.getFloat(yKey,0f)).roundToInt()
-                key == "score" -> c.dp(50)
-                else -> (bounds.second * .85f).roundToInt() - c.dp(18)
+                // Above the score digits, which must stay readable for the capture.
+                key == "command" -> (bounds.second * .96f).roundToInt()
+                else -> 0
             }
             move(x, y, bounds)
         }
@@ -111,16 +113,19 @@ object OverlayOptions {
         }
     }
 
-    fun score(c: Context, params: WindowManager.LayoutParams, label: TextView) {
+    fun opacity(c: Context) = prefs(c).getInt("opacity", 78).coerceIn(25, 78) / 100f
+
+    fun scoreWidth(c: Context): Int {
         val p = prefs(c)
-        val compact = p.getBoolean("compact", false)
-        val screen = c.resources.displayMetrics
-        params.alpha = p.getInt("opacity", 78).coerceIn(25, 78) / 100f
-        label.maxWidth = screen.widthPixels - c.dp(6)
-        label.textSize = if (compact) 11f else p.getInt("size", 15).toFloat()
-        label.setPadding(c.dp(if (compact) 4 else 8), c.dp(3), c.dp(if (compact) 4 else 8), c.dp(3))
-        label.gravity = Gravity.CENTER
-        label.setBackgroundColor(0xff09111e.toInt())
+        val wanted = if (p.getBoolean("compact", false)) 160 else p.getInt("size", 14) * 15
+        return c.dp(wanted).coerceAtMost(c.resources.displayMetrics.widthPixels - c.dp(6))
+    }
+
+    internal fun score(c: Context, params: WindowManager.LayoutParams, view: ScoreOverlay) {
+        val p = prefs(c)
+        params.alpha = opacity(c)
+        params.width = scoreWidth(c)
+        view.scale(p.getInt("size", 14).toFloat(), p.getBoolean("compact", false))
     }
 
     fun command(c: Context, params: WindowManager.LayoutParams) {
@@ -177,12 +182,12 @@ object OverlayOptions {
             section.addView(caption)
             section.addView(bar)
         }
-        slider("size","글자 크기",12,24,15," sp")
+        slider("size","글자 크기",12,24,14," sp")
         slider("opacity","불투명도",25,78,78)
         section.addView(Button(c).apply {
             text = "창 위치 초기화"
             setOnClickListener {
-                p.edit().remove("scoreDragX").remove("scoreDragY")
+                p.edit().remove("statusDragX").remove("statusDragY").remove("scoreDragX").remove("scoreDragY")
                     .remove("commandDragX").remove("commandDragY").apply()
                 apply()
             }
