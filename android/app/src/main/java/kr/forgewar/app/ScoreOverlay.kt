@@ -5,8 +5,10 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
+import android.graphics.drawable.Drawable
 import android.view.Gravity
 import android.view.View
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import org.json.JSONObject
@@ -49,6 +51,17 @@ internal class ScoreOverlay(c: Context) : LinearLayout(c) {
     private val author = TextView(c).apply { gravity = Gravity.CENTER; textSize = 11f; includeFontPadding = false; setSingleLine(true); visibility = View.GONE }
     private val bar = WarBar(c)
     private val stats = TextView(c).apply { gravity = Gravity.CENTER; includeFontPadding = false; setTextColor(0xffc6d3e2.toInt()); text = "연결 중" }
+    /** The game's own icon, shown only while the game is not on the screen. */
+    private val game = ImageView(c).apply {
+        visibility = View.GONE
+        contentDescription = "포지마스터 열기"
+        setPadding(dp(3f), dp(3f), dp(3f), dp(3f))
+    }
+    private val footer = LinearLayout(c).apply {
+        gravity = Gravity.CENTER_VERTICAL
+        addView(game, LayoutParams(dp(46f), dp(46f)))
+        addView(stats, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+    }
     private var fontSize = 14f
     var order = Order.NONE
         private set
@@ -61,7 +74,13 @@ internal class ScoreOverlay(c: Context) : LinearLayout(c) {
         addView(headline, full(LayoutParams.WRAP_CONTENT))
         addView(author, full(LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(3f) })
         addView(bar, full(dp(30f)))
-        addView(stats, full(LayoutParams.WRAP_CONTENT).apply { topMargin = dp(3f) })
+        addView(footer, full(LayoutParams.WRAP_CONTENT).apply { topMargin = dp(3f) })
+    }
+
+    fun offerGame(icon: Drawable?, open: () -> Unit) {
+        game.setImageDrawable(icon)
+        game.visibility = if (icon == null) View.GONE else View.VISIBLE
+        game.setOnClickListener { open() }
     }
 
     fun scale(size: Float, compact: Boolean) {

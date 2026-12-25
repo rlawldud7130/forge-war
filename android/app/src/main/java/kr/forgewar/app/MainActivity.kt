@@ -24,6 +24,7 @@ class MainActivity : Activity() {
     private var board = false
     private lateinit var boardButton: Button
     private lateinit var updateButton: Button
+    private lateinit var gameButton: Button
     private val notificationRequest = 501
     private val installResult = object : BroadcastReceiver() {
         override fun onReceive(c: Context, intent: Intent) = AppUpdate.result(this@MainActivity, intent)
@@ -202,11 +203,15 @@ class MainActivity : Activity() {
                 rx=!rx
                 updateService()
                 refreshButtons()
+                if(rx) offerGameLink()
             }
         }
         boardButton=button("잠금화면 점수판 켜기") { toggleBoard() }
         root.addView(txButton)
         root.addView(rxButton)
+        gameButton=button("포지 바로가기 켜기") { setUpGameLink() }
+        root.addView(gameButton)
+        refreshGameLink()
         root.addView(boardButton)
         if(Build.VERSION.SDK_INT>=36 && !getSystemService(NotificationManager::class.java).canPostPromotedNotifications()) {
             root.addView(button("실시간 알림(Now Bar) 허용") {
@@ -236,6 +241,43 @@ class MainActivity : Activity() {
             refreshStatus()
             ui.postDelayed(this,500)
         } })
+    }
+
+    private fun refreshGameLink() {
+        gameButton.visibility=if(GameLink.allowed(this) && GameLink.find(this)!=null) View.GONE else View.VISIBLE
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refreshGameLink()
+    }
+
+    /** Asked once. The button on the main screen stays until the shortcut works. */
+    private fun offerGameLink() {
+        if(prefs.getBoolean("gameLinkAsked",false) || gameButton.visibility!=View.VISIBLE) return
+        prefs.edit().putBoolean("gameLinkAsked",true).apply()
+        setUpGameLink()
+    }
+
+    private fun setUpGameLink() {
+        if(GameLink.find(this)==null) {
+            val apps=GameLink.launchers(this).map { it.loadLabel(packageManager).toString() to it.activityInfo.packageName }.sortedBy { it.first }
+            AlertDialog.Builder(this).setTitle("포지마스터를 골라 주세요")
+                .setItems(apps.map { it.first }.toTypedArray()) { _,i ->
+                    GameLink.choose(this,apps[i].second)
+                    refreshGameLink()
+                    if(!GameLink.allowed(this)) askUsage()
+                }.setNegativeButton("취소",null).show()
+        } else if(!GameLink.allowed(this)) askUsage()
+    }
+
+    private fun askUsage() {
+        AlertDialog.Builder(this).setTitle("포지 바로가기")
+            .setMessage("포지마스터가 꺼져 있을 때 수신 창에 아이콘을 띄우려면, 다음 화면에서 Forge War의 사용 정보 접근을 켜 주세요. 포지마스터가 화면에 있는지만 확인하며 기록하거나 보내지 않습니다.")
+            .setNegativeButton("나중에",null).setPositiveButton("설정 열기") { _,_ ->
+                runCatching { startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS,Uri.parse("package:$packageName"))) }
+                    .onFailure { startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }
+            }.show()
     }
 
     private fun toggleBoard() {

@@ -162,6 +162,36 @@ class BridgeService : Service() {
             captureHandler.postDelayed(this,(1000L/fps-(SystemClock.elapsedRealtime()-begin)).coerceAtLeast(4))
         }
     }
+    @Volatile private var gameWatch:GameLink.Watch?=null
+    @Volatile private var gameIcon:android.graphics.drawable.Drawable?=null
+    @Volatile private var gameAway=false
+    private val gameLoop=object:Runnable {
+        override fun run() {
+            if(destroyed || !rx) return
+            if(power.isInteractive) {
+                // Permission or the chosen game can change while the overlay is open.
+                val name=if(GameLink.allowed(this@BridgeService)) GameLink.find(this@BridgeService) else null
+                if(name!=gameWatch?.game) {
+                    gameWatch=name?.let { GameLink.Watch(this@BridgeService,it) }
+                    gameIcon=name?.let { GameLink.icon(this@BridgeService,it) }
+                }
+                val away=runCatching { gameWatch?.check()==false }.getOrDefault(false)
+                if(away!=gameAway) {
+                    gameAway=away
+                    handler.post { showGame() }
+                }
+            }
+            captureHandler.postDelayed(this,1000)
+        }
+    }
+
+    private fun showGame() {
+        val icon=gameIcon.takeIf { gameAway }
+        scoreView?.offerGame(icon) {
+            val name=gameWatch?.game
+            if(name==null || !GameLink.open(this,name)) notice("포지마스터를 열지 못했습니다")
+        }
+    }
     private var shownBoard:ScoreNotification.Board?=null
     private var shownAt=0L
     private var boardQueued=false
@@ -675,6 +705,9 @@ class BridgeService : Service() {
         if(rx) {
             val score=ScoreOverlay(this)
             scoreView=score
+            showGame()
+            captureHandler.removeCallbacks(gameLoop)
+            captureHandler.post(gameLoop)
             val params=WindowManager.LayoutParams(WindowManager.LayoutParams.WRAP_CONTENT,
                 WindowManager.LayoutParams.WRAP_CONTENT,WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,PixelFormat.TRANSLUCENT)
