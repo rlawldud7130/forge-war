@@ -573,6 +573,15 @@
         ? (n / 1e3).toFixed(1) + 'k'
         : String(n);
   }
+  // Uses the server clock, so every screen shows the same time even when a device clock is off.
+  function tickClock() {
+    const t = new Date(Date.now() + offset),
+      pad = (n, size = 2) => String(n).padStart(size, '0');
+    $('clockHour').textContent = pad(t.getHours()) + ':';
+    $('clockRest').textContent =
+      pad(t.getMinutes()) + ':' + pad(t.getSeconds()) + '.' + pad(t.getMilliseconds(), 3);
+    requestAnimationFrame(tickClock);
+  }
   function sizeOnlineDetails() {
     const panel = $('onlinePanel'),
       trend = $('scoreTrend');
@@ -587,6 +596,7 @@
     drawChart();
     sizeOnlineDetails();
   });
+  tickClock();
   setInterval(renderOnlineSummary, 1000);
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible' && token && !ws) connect();
