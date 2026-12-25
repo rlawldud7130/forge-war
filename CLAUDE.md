@@ -12,12 +12,13 @@
 - `RosterScanner.kt`는 전쟁 화면에서 열린 명단을 버튼 없이 자동으로 센다. 회원 카드의 모양을 비교하며 이름은 글자로 읽지 않는다. 우리 길드 명단은 세지 않는다. 자동 스크롤과 접근성 권한은 사용하지 않는다.
 - `server/`는 FastAPI, WebSocket, SQLite로 점수, 명령, 명단 집계를 중계한다. 송신자가 한 명이어도 일관된 점수를 약 1.2초 보내면 큰 변화를 받아들인다. 다른 정상 송신자가 있으면 두 명이 일치해야 한다.
 - `web/`은 안드로이드 팝업 창 크기에 맞춘 배치가 따로 있다(`.compact`). 점수 막대는 작은 차이를 일부러 크게 보여 주며 숫자는 실제 값이다. PIP는 없다. 홈 화면에 설치하면 주소창 없이 열린다.
+- 재화 관리 사이트(`https://gptjyp-ops.github.io`)만 공개 점수판을 iframe으로 띄울 수 있다. 삽입 화면은 저장된 세션을 쓰지 않고 새 게스트로 접속하며, 관리자 화면과 API는 삽입되지 않는다. [운영](docs/운영.md)
 - 송신자는 최근 정상 점수를 보낸 수다. 아군 온라인은 웹과 앱의 현재 접속 수이며 같은 브라우저의 여러 탭은 한 번만 센다.
 
 ## 이어서 확인할 일
 
 1. Python 3.12 환경에서 `python -m pip install -r requirements-test.txt`, `python -m pytest -q`, `python -m server.check`를 실행한다. 모의 점수판은 `python -m tests.preview`로 실행한다. [README](README.md)에 시험용 접속법, [사용법](docs/사용법.md)에 사용자 설명이 있다.
 2. Windows에서 Android SDK 36과 Android Studio JBR을 사용한다. `.\android\scripts\build.ps1 -Action Debug`로 빌드하고 전용 에뮬레이터에서 `-Action Instrumented`로 시험한다. `Release.cmd`는 APK 빌드와 NAS 복사를 한 번에 한다. 첨부 캡처 3장을 쓰는 별도 검사는 `tests/emulator_frames.py`에 있다. 원본 사진과 서명 키는 Git에 없다. 기존 앱을 업데이트하려면 같은 서명이 필요하다.
-3. 서버 시험은 10개다. WebSocket 시험은 시험 도구가 접속을 닫는 시점 때문에 `CancelledError`로 가끔 실패하며 1.3에서도 같다. Android 0.1.4 이후의 계측 시험은 아직 실행하지 않았다. 실제 휴대폰의 해상도별 인식과 오버레이 간섭, 상대 명단 전체 완주, 외부 회선 지연은 추가 확인이 필요하다. 같은 위치의 다른 숫자도 점수로 읽을 수 있다.
+3. 서버 시험은 11개다. WebSocket 시험은 시험 도구가 접속을 닫는 시점 때문에 `CancelledError`로 가끔 실패하며 1.3에서도 같다. Android 0.1.4 이후의 계측 시험은 아직 실행하지 않았다. 실제 휴대폰의 해상도별 인식과 오버레이 간섭, 상대 명단 전체 완주, 외부 회선 지연은 추가 확인이 필요하다. 같은 위치의 다른 숫자도 점수로 읽을 수 있다.
 
 예전 `forge-war-video-1` 컨테이너는 쓰지 않아 중지했다. 프로젝트를 다시 빌드하면 켜질 수 있으니 다시 중지한다. DSM의 `forge-war` 전용 프로젝트와 `records` 볼륨을 유지한다. 자동 배포가 이미지 태그를 `git-<커밋>`으로 바꾼다. 직접 배포할 때는 이미지 태그를 올린다. 운영 비밀 값은 NAS와 운영자 PC의 별도 저장소에 있다. 운영 서버로 모의 명령을 보내지 않는다. [운영](docs/운영.md) · [검증](docs/검증.md) · [OCR](docs/OCR.md) · [통신 규격](PROTOCOL.md)
