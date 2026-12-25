@@ -1468,3 +1468,60 @@ td {
     display: none;
   }
 }
+
+/* V2: tactical scoreboard, with a dedicated share rail and central score gap. */
+.dashboard .war-bar,
+.dashboard .war-bar[data-lead] {
+  grid-template-columns: minmax(0,1fr) minmax(0,1fr);
+  grid-template-rows: auto auto;
+  gap: 6px 8px;
+  background: linear-gradient(90deg,#142b43 0%,#101720 49%,#101720 51%,#3a2029 100%);
+  padding: 10px 8px 13px;
+  min-height: 0;
+}
+.dashboard .war-bar::after {
+  content: ''; position: absolute; bottom: 0; left: 0; right: 0;
+  height: 5px; background: #a63c50; z-index: -2;
+}
+.dashboard .war-bar .bar-fill,
+.dashboard .war-bar[data-lead] .bar-fill {
+  inset: auto auto 0 0; height: 5px; background: #469df5;
+  border-right: 1px solid #101720; z-index: -1;
+}
+.dashboard #scoreLeft { grid-area: 1/1; color: #90caff; }
+.dashboard #scoreRight { grid-area: 1/2; color: #ff9ba6; }
+.dashboard .score-number {
+  display: grid; gap: 3px; font-size: clamp(13px,5.5vw,36px);
+  letter-spacing: -0.055em; font-weight: 800;
+}
+.dashboard .score-number::before {
+  font: 650 10px var(--sans); letter-spacing: .08em; color: inherit;
+}
+.dashboard #scoreLeft::before { content: '아군'; }
+.dashboard #scoreRight::before { content: '적군'; }
+.dashboard .gap {
+  grid-area: 2/1/3/3; justify-self: center; display: flex;
+  align-items: center; gap: 7px; padding: 3px 10px;
+  font-size: clamp(12px,4vw,24px); border-radius: 5px;
+}
+.dashboard .gap::before { content: '격차'; font: 600 10px var(--sans); color: #aebbc9; }
+.dashboard .gap[data-lead='us']::before { content: '아군 우세'; }
+.dashboard .gap[data-lead='them']::before { content: '적군 우세'; }
+.dashboard .people > div { background: #101b28; }
+.dashboard .people-them { background: #251b25; }
+.dashboard .trend-panel { border-top: 2px solid #42566d; }
+.compact .dashboard .war-bar { padding: 4px 3px 7px; gap: 2px 4px; }
+.compact .dashboard .score-number { font-size: clamp(12px,5.4vw,24px); gap: 1px; }
+.compact .dashboard .score-number::before { font-size: 8px; }
+.compact .dashboard .gap { font-size: clamp(11px,4vw,17px); padding: 2px 5px; }
+.compact .dashboard .gap::before { font-size: 8px; }
+.compact .dashboard .score-chart-wrap { height: max(48px,calc(100dvh - 158px)); }
+@media (min-width: 360px) {
+  body:not(.compact) .dashboard .war-bar { padding: 18px 12px 20px; gap: 12px; }
+  body:not(.compact) .dashboard .score-number::before { font-size: 13px; }
+  body:not(.compact) .dashboard .gap { padding: 6px 16px; }
+}
+@media (max-width: 180px) {
+  .dashboard .score-number { font-size: 11px; }
+  .compact .dashboard .score-number { font-size: 10px; }
+}
