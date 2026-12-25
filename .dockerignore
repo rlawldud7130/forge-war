@@ -1,0 +1,13 @@
+**
+!requirements.txt
+!server/
+!server/*.py
+!web/
+!web/*.html
+!web/*.js
+!web/*.css
+!web/*.mp3
+!web/*.svg
+!wheels/
+!wheels/*.whl
+!wheels/.keep

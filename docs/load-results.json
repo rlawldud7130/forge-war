@@ -1,0 +1,58 @@
+{
+  "scoreSocketMs": {
+    "n": 2000,
+    "avg": 4.18,
+    "p95": 7,
+    "p99": 8
+  },
+  "commandSocketMs": {
+    "n": 400,
+    "avg": 6.38,
+    "p95": 8,
+    "p99": 8
+  },
+  "captureMs": {
+    "n": 412,
+    "avg": 0.0,
+    "p95": 0.0,
+    "p99": 0.0
+  },
+  "ocrMs": {
+    "n": 412,
+    "avg": 0.0,
+    "p95": 0.0,
+    "p99": 0.0
+  },
+  "scoreIngressMs": {
+    "n": 412,
+    "avg": 23.67,
+    "p95": 46,
+    "p99": 47
+  },
+  "scoreUplinkMs": {
+    "n": 412,
+    "avg": 23.67,
+    "p95": 46.0,
+    "p99": 47.0
+  },
+  "scoreServerMs": {
+    "n": 412,
+    "avg": 0.04,
+    "p95": 0.14,
+    "p99": 0.16
+  },
+  "commandIngressMs": {
+    "n": 20,
+    "avg": 2.85,
+    "p95": 5,
+    "p99": 5
+  },
+  "commandServerMs": {
+    "n": 20,
+    "avg": 0.14,
+    "p95": 0.11,
+    "p99": 1.22
+  },
+  "failoverMsAfterSilence": 200.08,
+  "environment": "local Python loopback, 4 TX + 20 RX, simulated frames, no device/DOM"
+}

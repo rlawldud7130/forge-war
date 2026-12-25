@@ -1,0 +1,35 @@
+version: "3.8"
+services:
+  relay:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: forge-war-relay:1.3
+    restart: unless-stopped
+    env_file: ./relay.env
+    environment:
+      DATABASE: /data/war.sqlite
+      RESTART_ENABLED: "1"
+    ports:
+      - "127.0.0.1:18765:8000"
+    volumes:
+      - records:/data
+    read_only: true
+    tmpfs:
+      - /tmp:size=48m,mode=1777
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 384m
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/healthz',timeout=3)"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    logging:
+      options:
+        max-size: 5m
+        max-file: "3"
+volumes:
+  records: {}
