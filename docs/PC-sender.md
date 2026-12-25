@@ -21,5 +21,5 @@ node --test tests/pc_sender.test.js
 ## iPhone 검토
 
 1. 단기: 화면 미러링을 PC 창에 표시하고 PC 송신기로 숫자 읽기. Mac의 AirPlay 수신 또는 Windows에서 별도 미러링 수신 장치/프로그램을 사용할 수 있다. iPhone 및 PC의 실기기 연결과 캡처 표시가 필요하다.
-2. 중기: iOS 네이티브 화면 방송 확장 + Vision OCR + 기존 WebSocket으로 숫자 전송. 사용자 명시적 방송 권한, 화면 방송 API의 대상 iOS 버전 지원 여부 및 최신 SDK 대체 API 확인, 배터리·메모리·정지 복구 실기기 테스트, Apple 서명 및 배포 경로가 필요하다. ReplayKit의 기존 방송 클래스는 Apple 문서에 deprecated로 표시되므로 최신 SDK 확인 전 확정하지 않는다.
+2. 중기: iOS 27 이상을 우선 대상으로 [ScreenCaptureKit](https://developer.apple.com/documentation/screencapturekit/capturing-screen-content-on-ios)의 시스템 캡처 선택기와 screen-capture 백그라운드 모드, [Vision OCR](https://developer.apple.com/documentation/vision/recognizing-text-in-images), 기존 WebSocket을 결합한다. iOS 27 미만은 이전 ReplayKit 방송 확장을 별도 검토한다. iPhone 12 mini는 [iOS 27 지원 모델](https://support.apple.com/ko-kr/guide/iphone/iphe3fa5df43/27/ios/27)이다. 사용자 동의, 숫자 영역 확인, 배터리·발열·장시간 실행·권한 종료 실기기 테스트 및 Apple 서명·배포 경로가 필요하다. 아직 구현하지 않은 계획이다.
 3. 수신은 현재 웹 점수판을 유지한다. iOS에서 Android 방식의 임의 앱 위 오버레이는 전제로 삼지 않고, 수신 별도 방식은 별도로 검토한다.
