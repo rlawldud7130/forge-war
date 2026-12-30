@@ -284,7 +284,11 @@ class Table:
                 at=dict(value=row["at"]),
             )
             shown.append(
-                dict(name=row["name"], registered=registered(values), cells={k: v for k, v in cells.items() if k not in gone})
+                dict(
+                    name=row["name"],
+                    registered=registered(values),
+                    cells={k: v for k, v in cells.items() if k not in gone},
+                )
                 | (dict(values=values) if officer else {})
             )
         out = dict(

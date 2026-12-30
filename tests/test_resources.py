@@ -1,7 +1,13 @@
+import json
+import sqlite3
+from datetime import datetime
+
+import pytest
 from fastapi.testclient import TestClient
 
+from server import resources
 from server.main import create_app
-from server.resources import estimate, summons
+from server.resources import KOREA, estimate, summons, week_start
 from tests.test_relay import params, settled_websocket
 
 SCAN = dict(skillTicket=26100, skillCost=160, skillCount=5, mountKey=18600, mountCost=42)
@@ -21,7 +27,7 @@ def test_expected_points():
     assert result["parts"]["petMerge"]["points"] == 153_750
     assert result["points"] == 600_025
     assert estimate(SCAN, dict(skill=80, mount=80, petMerge=80, mountMerge=80))["points"] == 1_080_045
-    assert estimate({}) == dict(parts={}, days={}, points=0)
+    assert estimate({}) == dict(parts={}, days={}, points=0, assumed=15)
     # The normal price is used until the button has been scanned.
     assert estimate(dict(skillTicket=400))["parts"]["skill"]["count"] == 10
     # A known discount replaces a price that was not scanned, and never lowers a scanned one.
@@ -139,3 +145,129 @@ def test_short_address_is_allowed(tmp_path):
         with settled_websocket(c, "/ws", headers=dict(Origin="https://forge.nddhub.link")) as ws:
             ws.send_json(dict(type="auth", token=session, tx=False, rx=True))
             assert ws.receive_json()["type"] == "hello"
+
+
+def test_missing_bonuses_count_as_fifteen_percent():
+    # 200 tickets less 15% is 170 for five skills. 50 keys less 15% is 42 for a mount, and 15% more come out.
+    result = estimate(dict(skillTicket=1700, mountKey=4200, petMerge=2))
+    assert result["parts"]["skill"]["count"] == 50 and result["parts"]["mount"]["count"] == 115
+    assert result["days"] == {1: 6250, 2: 69_000, 3: 8750, 4: 69_000, 5: 2500}
+    assert result["assumed"] == 15
+    # A scanned price already holds the discount. Only the extra summons are assumed then.
+    scanned = dict(mountKey=500, mountCost=50, mountCount=1)
+    assert estimate(scanned)["parts"]["mount"]["count"] == 11
+    # Whoever entered any bonus, even zero, is calculated with exactly that.
+    result = estimate(dict(skillTicket=1700, mountKey=4200, mountExtra=0))
+    assert result["parts"]["skill"]["count"] == 40 and result["parts"]["mount"]["count"] == 84
+    assert result["assumed"] is None
+
+
+def korea(*args):
+    return int(datetime(*args, tzinfo=KOREA).timestamp() * 1000)
+
+
+def test_week_starts_on_monday_at_nine_in_korea():
+    monday = korea(2027, 1, 4, 9)
+    assert week_start(monday) == monday
+    assert week_start(monday - 1) == korea(2026, 12, 28, 9)
+    assert week_start(korea(2027, 1, 10, 23, 59)) == monday
+    assert week_start(korea(2027, 1, 11, 8, 59)) == monday
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    """Only the table's clock moves, so sessions stay valid."""
+    time = dict(now=korea(2026, 12, 30, 13))
+    monkeypatch.setattr(resources, "now", lambda: time["now"])
+    return time
+
+
+def stored(tmp_path, sql):
+    db = sqlite3.connect(tmp_path / "war.sqlite")
+    try:
+        return db.execute(sql).fetchall()
+    finally:
+        db.close()
+
+
+def test_monday_clears_amounts_once_and_keeps_the_rest(tmp_path, clock):
+    app = params(tmp_path)
+
+    def post(c, name, values, key=KEY):
+        body = dict(name=name, key=key, values=values)
+        return c.post("/api/resources", json=body, headers=token(c)).status_code
+
+    def rows(c):
+        view = c.get("/api/resources", headers=token(c)).json()
+        assert view["members"] == 50
+        return {row["name"]: row for row in view["rows"]}
+
+    with TestClient(create_app(app)) as c:
+        assert post(c, "NDD", SCAN) == 200 and post(c, "둘째", dict(petMerge=5)) == 200
+        clock["now"] = korea(2027, 1, 4, 8, 59)
+        assert all(row["registered"] for row in rows(c).values())
+        # The server keeps running over the reset. A write that comes first must not be cleared after it.
+        clock["now"] = korea(2027, 1, 4, 9)
+        assert post(c, "둘째", dict(petMerge=7)) == 200
+        now = rows(c)
+        assert now["둘째"]["registered"] and now["둘째"]["cells"]["petMerge"]["value"] == 7
+        assert not now["NDD"]["registered"] and now["NDD"]["cells"]["points"]["value"] is None
+        # Total bonus, prices and the lock stay.
+        body = dict(name="NDD", key=KEY)
+        mine = c.post("/api/resources/mine", json=body, headers=token(c)).json()["values"]
+        assert mine == dict(skillCost=160, skillCount=5, mountCost=42, mountCount=1, mountExtra=30)
+        assert post(c, "NDD", dict(petMerge=1), "another-device-key-long") == 403
+        assert post(c, "NDD", dict(mountKey=420)) == 200
+        assert rows(c)["NDD"]["cells"]["mount"]["count"] == 13
+    # The values from before the reset are kept.
+    old = {n: json.loads(d) for n, d in stored(tmp_path, "SELECT name,data FROM resource_weeks")}
+    assert old == {"NDD": SCAN, "둘째": dict(petMerge=5)}
+    # A restart in the same week clears nothing.
+    with TestClient(create_app(app)) as c:
+        assert all(row["registered"] for row in rows(c).values())
+    # Switched off over two resets: cleared once at the next start.
+    clock["now"] = korea(2027, 1, 20, 12)
+    with TestClient(create_app(app)) as c:
+        assert not any(row["registered"] for row in rows(c).values())
+        assert post(c, "NDD", dict(petMerge=3)) == 200
+    with TestClient(create_app(app)) as c:
+        assert rows(c)["NDD"]["registered"]
+    assert stored(tmp_path, "SELECT count(DISTINCT week),count(*) FROM resource_weeks") == [(2, 4)]
+
+
+def test_first_start_with_the_reset_keeps_this_weeks_numbers(tmp_path, clock):
+    app = params(tmp_path)
+    with TestClient(create_app(app)) as c:
+        body = dict(name="NDD", key=KEY, values=SCAN)
+        assert c.post("/api/resources", json=body, headers=token(c)).status_code == 200
+    # A database from the version before: no week noted, no archive.
+    db = sqlite3.connect(tmp_path / "war.sqlite")
+    db.executescript("DELETE FROM resource_settings; DROP TABLE resource_weeks;")
+    db.close()
+    with TestClient(create_app(app)) as c:
+        view = c.get("/api/resources", headers=token(c)).json()
+        assert view["rows"][0]["registered"]
+        assert view["rows"][0]["cells"]["skill"]["value"] == 26100
+        assert view["nextReset"] == korea(2027, 1, 4, 9)
+        order = ["스킬 티켓", "알껍질", "펫 합성", "태엽", "탈것 합성", "녹색 물약"]
+        assert [x["label"] for x in view["columns"]][6:12] == order
+
+
+def test_failed_reset_changes_nothing_and_is_tried_again(tmp_path, clock, monkeypatch):
+    with TestClient(create_app(params(tmp_path)), raise_server_exceptions=False) as c:
+        guest = token(c)
+        body = dict(name="NDD", key=KEY, values=SCAN)
+        assert c.post("/api/resources", json=body, headers=guest).status_code == 200
+        clock["now"] = korea(2027, 1, 4, 9)
+        save = resources.Table.save_setting
+
+        async def broken(*args):
+            raise RuntimeError("disk")
+
+        monkeypatch.setattr(resources.Table, "save_setting", broken)
+        assert c.get("/api/resources", headers=guest).status_code == 500
+        assert json.loads(stored(tmp_path, "SELECT data FROM resources")[0][0]) == SCAN
+        assert stored(tmp_path, "SELECT * FROM resource_weeks") == []
+        monkeypatch.setattr(resources.Table, "save_setting", save)
+        view = c.get("/api/resources", headers=guest).json()
+        assert not view["rows"][0]["registered"]

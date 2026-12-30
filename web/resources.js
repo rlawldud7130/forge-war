@@ -219,14 +219,15 @@
     const mine = myName();
     $('rows').replaceChildren(
       ...sorted().map((row, i) => {
-        const tr = make('tr', { className: [row.name === mine && 'me', !row.registered && 'away'].filter(Boolean).join(' ') }),
+        const tr = make('tr', { className: row.name === mine ? 'me' : '' }),
           name = view.officer
             ? make('button', { type: 'button', className: 'name', textContent: row.name, onclick: () => manage(row) })
             : make('span', { className: 'name', textContent: row.name }),
-          rank = make('span', { 
+          rank = make('span', {
             className: 'rank r' + (row.registered && sort.key === 'points' && sort.down ? i + 1 : 0),
             textContent: row.registered ? i + 1 : '–',
           });
+        tr.classList.toggle('away', !row.registered);
         tr.append(make('td', {}, make('div', { className: 'who' }, rank, name)));
         if (!row.registered && !row.cells.points) name.textContent += ' (미등록)';
         for (const { key } of view.columns) {
@@ -288,7 +289,11 @@
   }
   async function load(quiet) {
     try {
-      view = await api('/api/resources');
+      const next = await api('/api/resources');
+      // The web is deployed up to an hour before the server. An older one sends neither of these.
+      for (const row of next.rows) row.registered ??= true;
+      next.members ??= 50;
+      view = next;
       render();
     } catch (e) {
       if (!view) $('empty').textContent = e.message;

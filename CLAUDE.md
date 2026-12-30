@@ -25,6 +25,6 @@
 
 1. Python 3.12 환경에서 `python -m pip install -r requirements-test.txt`, `python -m pytest -q`, `python -m server.check`를 실행한다. 모의 점수판은 `python -m tests.preview`로 실행한다. [README](README.md)에 시험용 접속법, [사용법](docs/사용법.md)에 사용자 설명이 있다.
 2. Windows에서 Android SDK 36과 Android Studio JBR을 사용한다. `.\android\scripts\build.ps1 -Action Debug`로 빌드하고 전용 에뮬레이터에서 `-Action Instrumented`로 시험한다. `Release.cmd`는 APK 빌드, 서명 비교, NAS 게시를 한 번에 한다. 먼저 `versionCode`와 `versionName`을 올린다. 첨부 캡처 3장을 쓰는 별도 검사는 `tests/emulator_frames.py`에 있다. 원본 사진과 서명 키는 Git에 없다. 기존 앱을 업데이트하려면 같은 서명이 필요하다.
-3. 서버 시험은 17개다. 잠금화면 점수판, 앱 업데이트, 재화 스캔은 실제 휴대폰에서 확인하지 않았다. Android 계측 시험은 0.1.10에서 `RosterScannerTest`만 실행했고 나머지는 0.1.4 이후 실행하지 않았다. 실제 휴대폰의 해상도별 인식과 오버레이 간섭, 상대 명단 전체 완주, 외부 회선 지연은 추가 확인이 필요하다. 같은 위치의 다른 숫자도 점수로 읽을 수 있다.
+3. 서버 시험은 22개다. 잠금화면 점수판, 앱 업데이트, 재화 스캔은 실제 휴대폰에서 확인하지 않았다. Android 계측 시험은 0.1.10에서 `RosterScannerTest`만 실행했고 나머지는 0.1.4 이후 실행하지 않았다. 실제 휴대폰의 해상도별 인식과 오버레이 간섭, 상대 명단 전체 완주, 외부 회선 지연은 추가 확인이 필요하다. 같은 위치의 다른 숫자도 점수로 읽을 수 있다.
 
 예전 `forge-war-video-1` 컨테이너는 쓰지 않아 중지했다. 프로젝트를 다시 빌드하면 켜질 수 있으니 다시 중지한다. DSM의 `forge-war` 전용 프로젝트와 `records` 볼륨을 유지한다. 자동 배포가 이미지 태그를 `git-<커밋>`으로 바꾼다. 직접 배포할 때는 이미지 태그를 올린다. 운영 비밀 값은 NAS와 운영자 PC의 별도 저장소에 있다. 운영 서버로 모의 명령을 보내지 않는다. [운영](docs/운영.md) · [검증](docs/검증.md) · [OCR](docs/OCR.md) · [통신 규격](PROTOCOL.md)
