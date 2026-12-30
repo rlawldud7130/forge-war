@@ -86,6 +86,7 @@ class ScanService : Service() {
     private val done = HashMap<Step, String>()
     private var open: ResourceReader.Screen? = null
     private var finish: TextView? = null
+    private var docked = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -261,9 +262,10 @@ class ScanService : Service() {
 
     private fun show(screen: ResourceReader.Screen?) {
         val box = overlay ?: return
-        // The bonus list runs under this window, so it shrinks and waits at the top until the list is closed.
-        val bonus = screen == ResourceReader.Screen.BONUS
-        if (bonus != (open == ResourceReader.Screen.BONUS)) {
+        // The bonus list runs under this window, so it shrinks and waits at the top until everything there is read.
+        val bonus = screen == ResourceReader.Screen.BONUS && Step.entries.any { it.screen == screen && it !in done }
+        if (bonus != docked) {
+            docked = bonus
             box.tag = if (bonus) OverlayOptions.TOP else null
             finish?.visibility = if (bonus) View.GONE else View.VISIBLE
             for ((one, view) in rows) view.visibility = if (bonus && one.screen != screen) View.GONE else View.VISIBLE

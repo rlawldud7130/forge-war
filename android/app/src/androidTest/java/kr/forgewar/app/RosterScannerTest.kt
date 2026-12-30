@@ -25,7 +25,8 @@ class RosterScannerTest {
             val screen = list(minOf(y, end))
             val panel = RosterScanner.findPanel(screen)
             assertNotNull(panel)
-            repeat(2) { scanner.process(screen, panel!!, own) }
+            // Two frames confirm the last cards and one more confirms that the count is complete.
+            repeat(if (y >= end) 3 else 2) { scanner.process(screen, panel!!, own) }
             screen.recycle()
             if (y >= end) break
             y += 170
@@ -34,9 +35,33 @@ class RosterScannerTest {
         scanner.close()
     }
 
+    /** The count under the guild name is tiny. A full list is shared even when it was never read. */
+    @Test fun countsAFullGuildWithoutItsHeader() {
+        val scanner = RosterScanner.createForTests()
+        repeat(2) { scanner.header(listOf("yomp'd [YOMP]", "회원:"), own) }
+        val card = { n: Int -> RosterScanner.Card(listOf(FloatArray(96 * 18) { if (it / 30 == n) 255f else 0f }), n < 21) }
+        for (n in 0 until 49) repeat(2) { scanner.count(listOf(card(n))) }
+        assertEquals(RosterScanner.State.READING, scanner.progress().state)
+        // A 51st pattern is a card that changed while it was read. The count still ends at 50.
+        for (n in 49 until 51) repeat(2) { scanner.count(listOf(card(n))) }
+        assertEquals(RosterScanner.State.COMPLETE, scanner.progress().state)
+        assertEquals(50, scanner.progress().total)
+        assertEquals(50, scanner.progress().seen)
+        scanner.reset()
+        // Nothing but digits was read, so it could be our own list.
+        repeat(2) { scanner.header(listOf("등급-S++", "총 전력: 26.6q", "회원: 50/50"), own, 50) }
+        for (n in 0 until 50) repeat(2) { scanner.count(listOf(card(n))) }
+        assertEquals(RosterScanner.State.READING, scanner.progress().state)
+        repeat(2) { scanner.header(listOf("yomp'd [YOMP]", "회원: S0/S0"), own, 50) }
+        repeat(2) { scanner.count(listOf(card(0))) }
+        assertEquals(RosterScanner.State.COMPLETE, scanner.progress().state)
+        scanner.close()
+    }
+
     @Test fun skipsOurOwnListAndCoveredCards() {
         val scanner = RosterScanner.createForTests()
-        val screen = list(0)
+        // At the very top the seventh card touches the edge of the list, so it would count as cut.
+        val screen = list(5)
         val panel = requireNotNull(RosterScanner.findPanel(screen))
         assertEquals(7, RosterScanner.readCards(screen, panel).size)
         assertEquals(6, RosterScanner.readCards(screen, panel, listOf(intArrayOf(300, 600, 500, 620))).size)
