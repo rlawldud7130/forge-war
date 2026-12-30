@@ -18,6 +18,8 @@ import kotlin.math.roundToInt
 object OverlayOptions {
     /** Set as a window's tag to keep it at the top edge until the tag is removed. */
     const val TOP = "top"
+    /** The same for the top right corner. */
+    const val RIGHT = "right"
     private fun prefs(c: Context) = c.getSharedPreferences("overlay", Context.MODE_PRIVATE)
     private fun Context.dp(n: Int) = (resources.displayMetrics.density * n).roundToInt()
     /** The result puts the window back in its place, for example after its tag has changed. */
@@ -61,9 +63,13 @@ object OverlayOptions {
         }
         fun restore() {
             val bounds = limits()
-            val x = (bounds.first * p.getFloat(xKey,when(key) { "status" -> 0f; "score", "scanTop" -> 1f; else -> .5f })).roundToInt()
+            val x = if (window.tag == RIGHT) bounds.first
+                else (bounds.first * p.getFloat(xKey,when(key) { "status" -> 0f
+                    // On a short screen the merge windows reach up to the left corner.
+                    "scanLeft" -> c.resources.displayMetrics.let { if (it.heightPixels < it.widthPixels * 1.95f) 1f else 0f }
+                    "score" -> 1f; else -> .5f })).roundToInt()
             val y = when {
-                window.tag == TOP -> 0
+                window.tag == TOP || window.tag == RIGHT -> 0
                 p.contains(yKey) -> (bounds.second * p.getFloat(yKey,0f)).roundToInt()
                 // Above the score digits, which must stay readable for the capture.
                 key == "command" -> (bounds.second * .96f).roundToInt()
@@ -190,7 +196,7 @@ object OverlayOptions {
         slider("opacity","불투명도",25,78,78)
         section.addView(Ui.button(c, "창 위치 초기화", Ui.SLATE_LIGHT) {
                 p.edit().remove("statusDragX").remove("statusDragY").remove("scoreDragX").remove("scoreDragY")
-                    .remove("commandDragX").remove("commandDragY").remove("scanTopDragX").remove("scanTopDragY").apply()
+                    .remove("commandDragX").remove("commandDragY").remove("scanLeftDragX").remove("scanLeftDragY").apply()
                 apply()
         })
         return root

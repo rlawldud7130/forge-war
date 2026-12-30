@@ -38,7 +38,7 @@ internal class ScanPage(private val host: Activity, private val scan: () -> Unit
         orientation = VERTICAL
         val gap = Ui.dp(host, 12f)
         val guide = Ui.card(host)
-        guide.addView(Ui.text(host, "스캔을 켜고 게임의 메인 화면, 스킬, 펫, 기술 트리, 탈것 소환, 펫 합성, 탈것 합성 화면을 한 번씩 열어 주세요. 합성 화면에서는 합칠 것을 모두 선택하세요. 추가 탈것은 기술 트리 → 힘 → 총 보너스, 추가 알과 스킬 소환은 스킬, 펫 & 기술 → 총 보너스를 아래로 내리면 읽습니다. 끝내면 재화표가 새 숫자로 바뀝니다.", 14f, Ui.MUTED)
+        guide.addView(Ui.text(host, "스캔을 켜고 게임에서 탈것 소환, 탈것 합성, 스킬, 펫, 펫 합성, 기술 트리 화면을 차례로 열어 주세요. 닉네임이 비어 있을 때만 메인 화면도 열어 주세요. 합성 화면에서는 합칠 것을 모두 선택하세요. 추가 탈것은 기술 트리 → 힘 → 총 보너스, 추가 알과 스킬 소환은 스킬, 펫 & 기술 → 총 보너스를 아래로 내리면 읽습니다. 끝내면 재화표가 새 숫자로 바뀝니다.", 14f, Ui.MUTED)
             .apply { setLineSpacing(0f, 1.2f) })
         guide.addView(start, Ui.row(top = gap))
         addView(guide, Ui.row())

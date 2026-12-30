@@ -412,16 +412,17 @@
     box(X + 16, Y + 112, 22, 22, 4, '#e0c2ff', 1.8);
     summon('소환 x1', '42', Y + 238, '#f2a33c');
   }
-  function merge(progress) {
-    const count = Math.round(20 * progress);
-    popup(pets, Y + 44, 256, '#000c');
+  function merge(progress, mount) {
+    const most = mount ? 5 : 20,
+      count = Math.round(most * progress);
+    popup(mount ? mounts : pets, Y + 44, 256, '#000c');
     box(X + 13, Y + 50, PW - 26, 72, 5, '#dcdcdc', 1.8);
     box(X + 19, Y + 56, 22, 22, 4, '#ffe58a', 1.8);
     box(X + 19, Y + 85, PW - 38, 9, 3, '#27324a', 1.5);
     box(X + 19, Y + 85, (PW - 38) * (0.35 + 0.5 * progress), 9, 3, '#1777d1', 1.5);
-    text(Math.round(123 * progress) + ' 선택됨', X + 20, Y + 109, 9, INK, 'left');
+    text(Math.round((mount ? 5 : 123) * progress) + ' 선택됨', X + 20, Y + 109, 9, INK, 'left');
     button('업그레이드', X + 116, Y + 100, 40, 18, BLUE, 0, 7);
-    tiles(20, Y + 136, 32, count);
+    tiles(most, Y + 136, 32, count);
   }
   function bonuses(group, scroll) {
     popup(tech, Y + 68, 214);
@@ -441,17 +442,18 @@
     });
     g.restore();
   }
-  const SCAN = ['닉네임', '스킬', '펫', '기술 트리', '탈것 소환', '펫 합성', '탈것 합성', '추가 탈것', '추가 알', '스킬 소환'];
-  /** The app's own progress window. It waits at the top right, clear of the nickname and the amounts. */
-  function checklist(count) {
+  const SCAN = ['탈것 소환', '탈것 합성', '스킬', '펫', '펫 합성', '기술 트리', '추가 탈것', '추가 알', '스킬 소환'];
+  /** The app's own progress window. It is at the top left and leaves for a moment while an amount under it is read. */
+  function checklist(count, hidden) {
+    if (hidden) return;
     const w = PW * 0.54,
-      x = X + PW - w - 2,
+      x = X + 2,
       y = Y + 3;
     box(x, y, w, 67, 6, '#3d4c63f2', 1.8);
     text(`재화 스캔 ${count}/${SCAN.length}`, x + 31, y + 11, 8.2, '#fff', 'center', 1.8);
     button('끝내기', x + w - 34, y + 3, 31, 15, BLUE, 0, 7.6);
     SCAN.forEach((name, i) =>
-      text((i < count ? '✓ ' : '· ') + name, x + 5 + (i % 2) * 46, y + 25 + Math.floor(i / 2) * 9, 7.6, i < count ? '#8df0a4' : '#fff', 'left'),
+      text((i < count ? '✓ ' : '· ') + name, x + 5 + Math.floor(i / 5) * 46, y + 25 + (i % 5) * 9, 7.6, i < count ? '#8df0a4' : '#fff', 'left'),
     );
   }
   const mark = (x, y, w, h, p) => p > 0.3 && p < 0.85 && box(X + x, Y + y, w, h, 6, null, 3, GOLD);
@@ -598,7 +600,7 @@
     },
     {
       name: '재화 스캔',
-      note: '점수 송신과 동시에 쓸 수 없습니다. 읽은 숫자와 닉네임은 앱에서 고칠 수 있습니다. 소환 레벨이 최대인데 별이 3개보다 적으면 앱에 승천 대기로 나옵니다.',
+      note: '점수 송신과 동시에 쓸 수 없습니다. 읽은 숫자와 닉네임은 앱에서 고칠 수 있습니다. 닉네임은 처음 한 번만 읽습니다. 소환 레벨이 최대인데 별이 3개보다 적으면 앱에 승천 대기로 나옵니다.',
       steps: [
         ['재화 스캔에서 스캔 시작을 누르고 화면 공유를 허용합니다.', (p) => {
           const t = tap(p, 214, 124);
@@ -616,50 +618,70 @@
           });
           t.draw();
         }],
-        ['게임 메인 화면을 열면 닉네임을 자동으로 읽습니다.', (p) => {
+        ['처음 한 번만 게임 메인 화면을 열어 닉네임을 읽습니다. 다음 스캔부터는 읽지 않습니다.', (p) => {
           phone(() => {
             home();
             mark(4, 12, 76, 25, p);
-            checklist(p > 0.6 ? 1 : 0);
+            if (p > 0.85) checklist(0);
           });
         }],
-        ['스킬, 펫, 기술 트리, 탈것 소환 화면을 한 번씩 엽니다. 읽으면 ✓가 붙고, 소환 레벨과 별도 함께 읽습니다.', (p) => {
-          const i = Math.min(3, Math.floor(p * 4)),
-            q = p * 4 - i;
+        ['메인 화면에서 탈것 소환을 열고, 이어서 탈것 합성을 엽니다. 합칠 것은 모두 선택합니다.', (p) => {
+          const i = p < 0.5 ? 0 : 1,
+            q = p * 2 - i;
           phone(() => {
-            [skills, pets, tech, mounts][i]();
-            if (i === 3) mark(63, 91, 46, 17, q);
-            else mark(2, i === 2 ? 35 : 18, 48, 17, q);
-            if (i !== 2) mark(55, [235, 174, 0, 235][i], 66, 35, q);
-            checklist(1 + i + (q > 0.55 ? 1 : 0));
+            if (i) merge(part(q, 0.1, 0.5), true);
+            else mounts();
+            if (i) mark(16, 101, 52, 16, q);
+            else {
+              mark(63, 91, 46, 17, q);
+              mark(55, 235, 66, 35, q);
+            }
+            checklist(i + (q > 0.65 ? 1 : 0));
           });
         }],
-        ['펫 합성과 탈것 합성 화면에서는 합칠 것을 모두 선택합니다.', (p) => {
+        ['스킬, 펫 화면을 엽니다. 숫자를 읽는 동안 진행 창이 잠깐 사라졌다가 ✓와 함께 돌아옵니다. 소환 레벨과 별도 읽습니다.', (p) => {
+          const i = p < 0.5 ? 0 : 1,
+            q = p * 2 - i;
+          phone(() => {
+            [skills, pets][i]();
+            mark(2, 18, 48, 17, q);
+            mark(55, [235, 174][i], 66, 35, q);
+            checklist(2 + i + (q > 0.55 ? 1 : 0), q < 0.55);
+          });
+        }],
+        ['펫 화면에서 펫 합성을 열고 합칠 것을 모두 선택합니다.', (p) => {
           const go = part(p, 0.1, 0.65),
             i = Math.min(19, Math.floor(go * 20));
           phone(() => {
             merge(go);
             mark(16, 101, 52, 16, part(p, 0.66, 1));
-            checklist(p > 0.8 ? 6 : 5);
+            checklist(p > 0.8 ? 5 : 4);
           });
           if (p < 0.7) finger(X + 26 + (i % 5) * 31.5, Y + 152 + Math.floor(i / 5) * 32, 0.6);
         }],
-        ['기술 트리에서 힘, 그리고 스킬, 펫 & 기술의 총 보너스를 아래로 내립니다.', (p) => {
+        ['기술 트리 탭을 엽니다.', (p) => {
+          phone(() => {
+            tech();
+            mark(2, 35, 48, 17, p);
+            checklist(p > 0.55 ? 6 : 5, p < 0.55);
+          });
+        }],
+        ['그 안의 힘, 그리고 스킬, 펫 & 기술의 총 보너스를 아래로 내립니다.', (p) => {
           const i = p < 0.5 ? 0 : 1,
             q = p * 2 - i,
             go = part(q, 0.1, 0.6);
           phone(() => {
             bonuses(i, go);
-            checklist((i ? 8 : 7) + (q > 0.75 ? i + 1 : 0));
+            checklist((i ? 7 : 6) + (q > 0.75 ? i + 1 : 0));
           });
           if (q < 0.65) finger(X + 52, mix(Y + 230, Y + 130, go), 0.7);
         }],
         ['끝내기를 누르면 읽은 숫자가 재화표에 자동으로 저장됩니다. 전에 올린 숫자는 새 숫자로 바뀝니다.', (p) => {
-          const t = tap(p, X + PW - 20, Y + 14, 0.02, 0.24);
+          const t = tap(p, X + PW * 0.54 - 16, Y + 14, 0.02, 0.24);
           phone(() => {
             if (!t.done) {
               home();
-              checklist(10);
+              checklist(9);
               return;
             }
             app('재화 스캔', 1, () => {

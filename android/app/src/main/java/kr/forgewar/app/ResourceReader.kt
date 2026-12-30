@@ -99,10 +99,12 @@ internal object ResourceReader {
         runs(p, x, y0, y1, p.size(.027), ::pill).filter { it.count() <= p.size(.06) }
 
     private fun mount(p: Pixels): Reading? {
-        val panel = runs(p, p.x(.0556), 0, p.h, p.size(.9), ::white).firstOrNull() ?: return null
+        // The progress window may cover the upper part of one edge, so the edge that starts higher counts.
+        val (side, panel) = listOf(.0556, .944).mapNotNull { f -> runs(p, p.x(f), 0, p.h, p.size(.9), ::white).firstOrNull()?.let { f to it } }
+            .minByOrNull { it.second.first } ?: return null
         // Dimmed surroundings tell the popup from an ordinary white page.
-        if (panel.first < 20 || dark(p, p.x(.0556), panel.first - p.size(.02)) == null ||
-            (1..8).none { white(p[p.x(.944), panel.first + panel.count() * it / 9]) }) return null
+        if (panel.first < 20 || dark(p, p.x(side), panel.first - p.size(.02)) == null ||
+            (1..8).none { white(p[p.x(1 - side), panel.first + panel.count() * it / 9]) }) return null
         val pill = pills(p, p.x(.574), panel.first, panel.first + p.size(.45)).firstOrNull() ?: return null
         val have = number(p, p.x(.455), p.x(.574), pill)
         val at = runs(p, p.x(.36), pill.last, panel.last, p.size(.11), ::button).lastOrNull()
@@ -138,11 +140,12 @@ internal object ResourceReader {
     private fun dark(p: Pixels, x: Int, y: Int): Int? = p[x, y.coerceAtLeast(0)].takeIf { max(r(it), max(g(it), b(it))) <= 110 }
 
     private fun merge(p: Pixels): Reading? {
-        val at = p.x(.0833)
-        val head = runs(p, at, 0, (p.h * .6).toInt(), p.size(.36), ::box).firstOrNull() ?: return null
+        val head = listOf(.0833, .9167).mapNotNull { runs(p, p.x(it), 0, (p.h * .6).toInt(), p.size(.36), ::box).firstOrNull() }
+            .minByOrNull { it.first } ?: return null
         if (head.count() > p.size(.55)) return null
         // The pet page behind is dimmed once and stays gray. Behind mounts two popups leave almost black.
-        val outside = p[p.x(.02), (head.first - p.size(.08)).coerceAtLeast(0)]
+        // The progress window can cover one side. It is brighter than either.
+        val outside = listOf(.02, .98).map { p[p.x(it), (head.first - p.size(.08)).coerceAtLeast(0)] }.minBy { max(r(it), max(g(it), b(it))) }
         if (max(r(outside), max(g(outside), b(outside))) > 70) return null
         val pet = r(outside) >= 12 && abs(r(outside) - b(outside)) <= 6
         val screen = if (pet) Screen.PET_MERGE else Screen.MOUNT_MERGE

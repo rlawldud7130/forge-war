@@ -44,20 +44,23 @@ class ScanService : Service() {
         const val STOP = "kr.forgewar.SCAN_STOP"
         private const val CHANNEL = "forge-scan"
         private const val NOTIFY = 403
-        /** At the top right it stays clear of the nickname and the amounts, which end at 42% of the width. */
         private const val WIDTH = .54f
+        /** These screens show their amount at the top left, under the window. Their tabs are at the bottom and stay visible. */
+        private val COVERED = setOf(ResourceReader.Screen.SKILL, ResourceReader.Screen.PET, ResourceReader.Screen.TECH)
+        private const val HIDE_MS = 2500L
         @Volatile var running = false
             private set
     }
 
+    /** In the order the screens follow each other in the game: over the main screen, then the tabs from left to right. */
     private enum class Step(val label: String, val screen: ResourceReader.Screen, val hint: String = "읽는 중") {
         NAME("닉네임", ResourceReader.Screen.HOME),
+        MOUNT("탈것 소환", ResourceReader.Screen.MOUNT),
+        MOUNT_MERGE("탈것 합성", ResourceReader.Screen.MOUNT_MERGE, "모두 선택"),
         SKILL("스킬", ResourceReader.Screen.SKILL),
         PET("펫", ResourceReader.Screen.PET),
-        TECH("기술 트리", ResourceReader.Screen.TECH),
-        MOUNT("탈것 소환", ResourceReader.Screen.MOUNT),
         PET_MERGE("펫 합성", ResourceReader.Screen.PET_MERGE, "모두 선택"),
-        MOUNT_MERGE("탈것 합성", ResourceReader.Screen.MOUNT_MERGE, "모두 선택"),
+        TECH("기술 트리", ResourceReader.Screen.TECH),
         MOUNT_BONUS("추가 탈것", ResourceReader.Screen.BONUS, "아래로"),
         EGG_BONUS("추가 알", ResourceReader.Screen.BONUS, "아래로"),
         SKILL_BONUS("스킬 소환", ResourceReader.Screen.BONUS, "아래로")
@@ -86,10 +89,13 @@ class ScanService : Service() {
     private var overlay: LinearLayout? = null
     private lateinit var title: TextView
     private val rows = HashMap<Step, TextView>()
+    /** The nickname is read once. While one is saved it is not part of the scan. */
+    private val steps by lazy { Step.entries.filter { it != Step.NAME || Resources.name(this).isEmpty() } }
     private val done = HashMap<Step, String>()
     private var open: ResourceReader.Screen? = null
     private var place: (() -> Unit)? = null
-    private var docked = false
+    private var visit: ResourceReader.Screen? = null
+    private val showAgain = Runnable { overlay?.visibility = View.VISIBLE }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -177,6 +183,7 @@ class ScanService : Service() {
             val found = Resources.convert(current.values)
             Resources.add(this, found)
             mark(step, String.format(Locale.US, "%,d", found.values.first()))
+            handler.post(showAgain)
         }
     }
 
@@ -230,7 +237,7 @@ class ScanService : Service() {
     private fun readName(now: Long) {
         val source = buffer
         val image = reader
-        if (Step.NAME in done || recognizing || now < nextText || source == null || image == null) return
+        if (Step.NAME !in steps || Step.NAME in done || recognizing || now < nextText || source == null || image == null) return
         val box = ResourceReader.name(ResourceReader.Pixels(image.width, image.height, pixels)) ?: return
         val part = Bitmap.createBitmap(source, box.left, box.top, box.right - box.left, box.bottom - box.top)
         // Small letters are read far better when enlarged.
@@ -260,17 +267,21 @@ class ScanService : Service() {
         }.apply { textSize = 13f; minHeight = Ui.dp(c, 36f); minimumHeight = minHeight; setPadding(Ui.dp(c, 10f), 0, Ui.dp(c, 10f), Ui.dp(c, 4f)) },
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         box.addView(head, Ui.row())
-        for (pair in Step.entries.chunked(2)) box.addView(LinearLayout(c).apply {
-            for (step in pair) addView(Ui.text(c, "", 11f, -1).also {
+        // The left column goes down to the pets. The tech tree and what is inside it fill the right one.
+        val lists = LinearLayout(c)
+        for (column in steps.partition { it < Step.TECH }.toList()) lists.addView(LinearLayout(c).apply {
+            orientation = LinearLayout.VERTICAL
+            for (step in column) addView(Ui.text(c, "", 11f, -1).also {
                 it.setSingleLine()
                 it.ellipsize = TextUtils.TruncateAt.END
                 rows[step] = it
-            }, part())
-        }, Ui.row(top = Ui.dp(c, 1f)))
+            }, Ui.row(top = Ui.dp(c, 1f)))
+        }, part())
+        box.addView(lists, Ui.row())
         val params = WindowManager.LayoutParams((resources.displayMetrics.widthPixels * WIDTH).toInt(), WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT)
         params.alpha = .92f
-        place = OverlayOptions.draggable(box, title, params, windows, "scanTop")
+        place = OverlayOptions.draggable(box, title, params, windows, "scanLeft")
         windows.addView(box, params)
         overlay = box
         show(null)
@@ -279,14 +290,28 @@ class ScanService : Service() {
     private fun show(screen: ResourceReader.Screen?) {
         val box = overlay ?: return
         // A bonus list runs under a window that was dragged down, so it waits at the top until everything there is read.
-        val bonus = screen == ResourceReader.Screen.BONUS && Step.entries.any { it.screen == screen && it !in done }
-        if (bonus != docked) {
-            docked = bonus
-            box.tag = if (bonus) OverlayOptions.TOP else null
+        val bonus = screen == ResourceReader.Screen.BONUS && steps.any { it.screen == screen && it !in done }
+        val tag = when {
+            bonus -> OverlayOptions.TOP
+            // The nickname is at the top left too, so the window waits on the other side until it is known.
+            Step.NAME in steps && Step.NAME !in done -> OverlayOptions.RIGHT
+            else -> null
+        }
+        if (tag != box.tag) {
+            box.tag = tag
             place?.invoke()
         }
+        if (screen != visit) {
+            visit = screen
+            handler.removeCallbacks(showAgain)
+            // Out of the way for a moment at every visit, until the amount has been read.
+            if (screen in COVERED && covers(box)) {
+                box.visibility = View.INVISIBLE
+                handler.postDelayed(showAgain, HIDE_MS)
+            } else showAgain.run()
+        }
         open = screen
-        val head = "재화 스캔 ${done.size}/${Step.entries.size}"
+        val head = "재화 스캔 ${done.size}/${steps.size}"
         if (title.text.toString() != head) title.text = head
         for ((one, view) in rows) {
             val value = done[one]
@@ -302,8 +327,15 @@ class ScanService : Service() {
         }
     }
 
+    private fun covers(box: View): Boolean {
+        val at = IntArray(2).also(box::getLocationOnScreen)
+        val width = resources.displayMetrics.widthPixels
+        return at[0] < width * .3f && at[1] < width * .4f
+    }
+
     override fun onDestroy() {
         destroyed = true
+        handler.removeCallbacks(showAgain)
         running = false
         overlay?.let { runCatching { windows.removeView(it) } }
         overlay = null
