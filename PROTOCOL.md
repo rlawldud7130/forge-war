@@ -17,7 +17,7 @@ Manual roster review is opt-in and client-local. No gesture actions, no roster n
 
 Added in relay 1.4:
 - POST /api/guest {} → same shape as login, role "member". No code. Rate limited. Guests can send scores and roster counts, never commands. The shared guild code still works for older apps.
-- POST /api/admin/officer {label} → {ok:true,code}. The label is shown as the author of commands.
+- POST /api/admin/officer {label, code?} → {ok:true,code}. The label is shown as the author of commands. Without code the server issues a random one. A chosen code is 6-64 printable ASCII characters without spaces and must not start with officer_ (422) or be in use (409). After 20 wrong codes in 10 minutes, counted for all visitors together, chosen codes get 429 until the window passes. Issued officer_ codes, the administrator code and existing sessions keep working.
 - Any tx client may send {type:"roster",war,online,total,seen,completedAt} without a reservation. Accepted when online <= seen <= total and seen is at least 80% of total. Reply {type:"roster",ok,reason}. state.online gains seen. The surveyStart/surveyDone flow remains for app 0.1.3.
 - Relay 1.5: command action "clear" (officer/admin) sets state.command to null on every client.
 - A lone sender may settle a change above maxJump after 1.2 s of consistent reports, and a decrease after 5 s. With another healthy sender two matching reports are required.

@@ -260,7 +260,7 @@ def create_app(settings=None):
 
     @app.post("/api/admin/officer")
     async def officer(data: Officer, user=Depends(admin)):
-        return dict(ok=True, code=await db.add_officer(data.label))
+        return dict(ok=True, code=await db.add_officer(data.label, data.code))
 
     @app.post("/api/admin/role")
     async def role(data: Role, user=Depends(admin)):

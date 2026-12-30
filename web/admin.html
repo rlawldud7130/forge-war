@@ -156,6 +156,17 @@
                 maxlength="40"
                 placeholder="간부 이름"
                 aria-label="간부 이름"
+              /><input
+                name="code"
+                minlength="6"
+                maxlength="64"
+                pattern="[!-~]+"
+                title="영문, 숫자, 기호로 6자 이상. 띄어쓰기 없이 적습니다."
+                autocomplete="off"
+                autocapitalize="none"
+                spellcheck="false"
+                placeholder="코드 직접 정하기(선택)"
+                aria-label="간부 코드 직접 정하기. 비우면 자동으로 만듭니다"
               /><button class="btn" type="submit">간부 코드 발급</button>
             </form>
             <div class="table-scroll">

@@ -526,10 +526,18 @@
   $('officerForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     const f = e.currentTarget,
-      name = f.elements.label.value.trim();
+      name = f.elements.label.value.trim(),
+      code = f.elements.code.value.trim();
     try {
-      const d = await api('/api/admin/officer', { label: name }),
-        item = { name, code: d.code };
+      const d = await api('/api/admin/officer', code ? { label: name, code } : { label: name });
+      if (code) {
+        // The administrator already knows this code, so it is not kept or shown again.
+        f.reset();
+        toast('정한 코드로 간부를 추가했습니다.');
+        load();
+        return;
+      }
+      const item = { name, code: d.code };
       sessionStorage.setItem(pendingKey, JSON.stringify(item));
       f.reset();
       showOfficerCode(item);
