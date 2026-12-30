@@ -92,7 +92,7 @@ class ScanService : Service() {
     private val rows = HashMap<Step, TextView>()
     /** The nickname is read once. While one is saved it is not part of the scan. */
     private val steps by lazy { Step.entries.filter { it != Step.NAME || Resources.name(this).isEmpty() } }
-    private val done = ConcurrentHashMap<Step, String>()
+    private val done: MutableMap<Step, String> = ConcurrentHashMap()
     private var open: ResourceReader.Screen? = null
     @Volatile private var frame: ResourceReader.Box? = null
     @Volatile private var held = false
