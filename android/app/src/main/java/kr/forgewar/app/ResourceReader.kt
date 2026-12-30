@@ -207,6 +207,25 @@ internal object ResourceReader {
         return whole.toLong() * scale + (if (part.isEmpty()) 0 else part.toLong() * scale / if (part.length == 1) 10 else 100)
     }
 
+    /** `50/50` at the end of one line of white text. The slash is whatever thin shape stands between the digits. */
+    fun fraction(p: Pixels, x0: Double, x1: Double, rows: IntRange): Pair<Int, Int>? {
+        val all = glyphs(p, p.x(x0), p.x(x1), rows, Ink.WHITE)
+        // The slash leans, so it may resemble a digit. Try each place that leaves one to three digits on both sides.
+        fun digits(part: List<Glyph>): Int? = part.takeIf { it.size in 1..3 }?.fold(0 as Int?) { sum, one ->
+            one.char?.digitToIntOrNull()?.let { d -> sum?.let { it * 10 + d } }
+        }
+        val found = LinkedHashSet<Pair<Int, Int>>()
+        for (slash in 1 until all.size - 1) {
+            if (all[slash].char?.isDigit() == true) continue
+            val right = digits(all.drop(slash + 1)) ?: continue
+            var start = slash
+            while (start > 0 && all[start - 1].char?.isDigit() == true && all[start].left - all[start - 1].right <= all[slash].height * .5) start--
+            val left = digits(all.subList(start, slash)) ?: continue
+            if (left in 1..right) found.add(left to right)
+        }
+        return found.singleOrNull()
+    }
+
     private enum class Ink { WHITE, RED, BLACK }
     internal class Glyph(val left: Int, val right: Int, val height: Int, val char: Char?, val cells: DoubleArray?)
 

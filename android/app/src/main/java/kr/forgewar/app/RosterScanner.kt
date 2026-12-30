@@ -44,6 +44,7 @@ class RosterScanner private constructor(
     private var total = 0
     private var candidateTotal = 0
     private var headerFrames = 0
+    private var namedFrames = 0
     private var ownList = false
     private var completeFrames = 0
     private var current = Progress(State.IDLE, 0, 0, 0)
@@ -57,6 +58,7 @@ class RosterScanner private constructor(
         total = 0
         candidateTotal = 0
         headerFrames = 0
+        namedFrames = 0
         completeFrames = 0
         ownList = false
         current = Progress(State.IDLE, 0, 0, 0)
@@ -71,8 +73,12 @@ class RosterScanner private constructor(
     private fun readHeader(bitmap: Bitmap, panel: Panel, ownGuild: String) {
         if (latin == null || !readingHeader.compareAndSet(false, true)) return
         val session = synchronized(this) { generation }
-        val crop = Bitmap.createBitmap(bitmap, (bitmap.width * .262).toInt(), panel.top,
+        val shape = headerCount(bitmap, panel)
+        val small = Bitmap.createBitmap(bitmap, (bitmap.width * .262).toInt(), panel.top,
             (bitmap.width * .60).toInt(), max(1, panel.listTop - panel.top))
+        // The lines are tiny. Recognition is far more reliable on an enlarged copy.
+        val crop = Bitmap.createScaledBitmap(small, small.width * 2, small.height * 2, true)
+        if (crop !== small) small.recycle()
         val image = InputImage.fromBitmap(crop, 0)
         val tasks = listOfNotNull(latin.process(image), korean?.process(image))
         Tasks.whenAllComplete(tasks).addOnCompleteListener(worker) {
@@ -80,7 +86,7 @@ class RosterScanner private constructor(
                 val lines = tasks.filter { it.isSuccessful }.flatMap { task ->
                     task.result?.textBlocks.orEmpty().flatMap { block -> block.lines.map { it.text } }
                 }
-                synchronized(this) { if (session == generation) header(lines, ownGuild) }
+                synchronized(this) { if (session == generation) header(lines, ownGuild, shape) }
             } finally {
                 crop.recycle()
                 readingHeader.set(false)
@@ -88,9 +94,12 @@ class RosterScanner private constructor(
         }
     }
 
-    /** Two equal readings are needed. Our own list is never counted as the opponent. */
+    /**
+     * Two equal readings are needed. Our own list is never counted as the opponent. [shape] is the
+     * member count read from the game's digits, which is preferred over text recognition.
+     */
     @Synchronized
-    internal fun header(lines: List<String>, ownGuild: String) {
+    internal fun header(lines: List<String>, ownGuild: String, shape: Int? = null) {
         if (lines.any { isOwn(it, ownGuild) }) {
             ownList = true
             headerFrames = 2
@@ -98,8 +107,11 @@ class RosterScanner private constructor(
             publish()
             return
         }
-        val count = lines.firstNotNullOfOrNull(::memberCount) ?: return
-        if (lines.none { memberCount(it) == null && it.count(Char::isLetter) >= 2 }) return
+        // Without any other text the guild's name was not seen, so this could be our own list.
+        if (lines.none { line -> LABELS.none { it in line } && memberCount(line) == null && line.count(Char::isLetter) >= 2 }) return
+        // The guild's tag stands in brackets. Only a list whose tag was seen may be shared without its member count.
+        if (lines.any { TAG.containsMatchIn(it) }) namedFrames++
+        val count = shape ?: lines.firstNotNullOfOrNull(::memberCount) ?: return
         headerFrames = if (count == candidateTotal) headerFrames + 1 else 1
         candidateTotal = count
         if (headerFrames >= 2) total = count
@@ -122,6 +134,8 @@ class RosterScanner private constructor(
             known.sightings++
             known.online = card.online
         }
+        // A full guild needs no header: nobody can have more members than this.
+        if (total == 0 && namedFrames >= 2 && members.count { it.sightings >= 2 } >= FULL) total = FULL
         // A card caught while the screen was changing is rare. Never exceed the size in the header.
         if (total > 0) while (members.count { it.sightings >= 2 } > total)
             members.remove(members.filter { it.sightings >= 2 && it !in used }.minByOrNull { it.sightings } ?: break)
@@ -202,6 +216,11 @@ class RosterScanner private constructor(
     companion object {
         /** The same card differs by at most about 40 between frames, another card by 80 or more. */
         private const val SAME = 60f
+        /** The most members a guild can have. */
+        private const val FULL = 50
+        /** Lines under the guild's name. */
+        private val LABELS = listOf("등급", "전력", "기술", "회원")
+        private val TAG = Regex("[\\[({]\\s*[\\p{L}\\d]{2,}")
         private const val COLUMNS = 96
         private const val ROWS = 18
 
@@ -252,6 +271,17 @@ class RosterScanner private constructor(
                 if (footer - listTop >= w * .35 && bright >= (footer - listTop) * .5) return Panel(top, listTop, footer)
             }
             return null
+        }
+
+        /** The last header line, `회원: 50/50`, sits at a fixed distance above the list. */
+        private fun headerCount(bitmap: Bitmap, panel: Panel): Int? {
+            val w = bitmap.width
+            val top = panel.listTop - (w * .064).toInt()
+            val height = (w * .040).toInt()
+            if (top < 0) return null
+            val pixels = IntArray(w * height)
+            bitmap.getPixels(pixels, 0, w, 0, top, w, height)
+            return ResourceReader.fraction(ResourceReader.Pixels(w, height, pixels), .262, .60, 0 until height)?.first
         }
 
         private fun paper(c: Int): Boolean {
