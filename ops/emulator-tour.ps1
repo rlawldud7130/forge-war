@@ -71,8 +71,14 @@ try {
     Adb shell appops set $App PROJECT_MEDIA allow
     Adb shell settings put secure immersive_mode_confirmations confirmed | Out-Null
     # On the home network the public address is only reachable through the app's home route.
-    Adb shell "run-as $App sh -c 'mkdir -p shared_prefs; echo \"<map><boolean name=\\\"preferHomeWifi\\\" value=\\\"true\\\"/></map>\" > shared_prefs/forge.xml'"
-    Adb shell "run-as $App cat shared_prefs/forge.xml"
+    $Prefs = Join-Path $env:TEMP 'forge-tour-prefs.xml'
+    [IO.File]::WriteAllText($Prefs, '<map><boolean name="preferHomeWifi" value="true"/></map>')
+    Adb push $Prefs /data/local/tmp/forge.xml | Out-Null
+    Adb shell chmod 644 /data/local/tmp/forge.xml
+    Adb shell run-as $App mkdir -p shared_prefs
+    Adb shell run-as $App cp /data/local/tmp/forge.xml shared_prefs/forge.xml
+    Adb shell run-as $App cat shared_prefs/forge.xml
+    Adb shell rm /data/local/tmp/forge.xml
     Adb logcat -c
     foreach ($Tab in 0..3) {
         Adb shell am start -n "$App/.MainActivity" --ei tab $Tab | Out-Null
