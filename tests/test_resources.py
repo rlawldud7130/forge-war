@@ -1,7 +1,7 @@
 from fastapi.testclient import TestClient
 
 from server.main import create_app
-from server.resources import estimate
+from server.resources import estimate, summons
 from tests.test_relay import params, settled_websocket
 
 SCAN = dict(skillTicket=26100, skillCost=160, skillCount=5, mountKey=18600, mountCost=42)
@@ -21,9 +21,26 @@ def test_expected_points():
     assert result["parts"]["petMerge"]["points"] == 153_750
     assert result["points"] == 600_025
     assert estimate(SCAN, dict(skill=80, mount=80, petMerge=80, mountMerge=80))["points"] == 1_080_045
-    assert estimate({}) == dict(parts={}, points=0)
+    assert estimate({}) == dict(parts={}, days={}, points=0)
     # The normal price is used until the button has been scanned.
     assert estimate(dict(skillTicket=400))["parts"]["skill"]["count"] == 10
+    # A known discount replaces a price that was not scanned, and never lowers a scanned one.
+    assert estimate(dict(skillTicket=400, skillDiscount=20))["parts"]["skill"]["count"] == 10
+    assert estimate(dict(skillTicket=480, skillDiscount=20))["parts"]["skill"]["count"] == 15
+    assert estimate(dict(mountKey=420, mountDiscount=15))["parts"]["mount"]["count"] == 10
+    assert estimate(SCAN | dict(skillDiscount=20, mountDiscount=15)) == result
+
+
+def test_points_of_each_war_day():
+    result = estimate(SCAN)
+    assert result["days"] == {1: 101_875, 2: 344_400, 3: 255_625, 4: 344_400, 5: 153_750}
+    # Only what is known counts, and a day without any known action stays empty.
+    assert estimate(dict(petMerge=2))["days"] == {3: 2500, 5: 2500}
+    # Day and action bonuses add up. The total uses each resource once, on its better day.
+    result = estimate(dict(petMerge=2), dict(petMerge=40, day5=40))
+    assert result["days"] == {3: 3500, 5: 4500} and result["points"] == 4500
+    # Extra eggs change the number of eggs, not the points.
+    assert summons(dict(eggShell=1000, eggExtra=30), "egg", "eggShell") == 13
 
 
 def test_table_ownership_and_officer_rights(tmp_path):
@@ -41,6 +58,8 @@ def test_table_ownership_and_officer_rights(tmp_path):
         view = c.get("/api/resources", headers=other).json()
         assert view["rows"][0]["name"] == "NDD" and "values" not in view["rows"][0]
         assert view["rows"][0]["cells"]["points"]["value"] == 600_025
+        assert view["rows"][0]["cells"]["day3"]["value"] == 255_625
+        assert [x["label"] for x in view["columns"]][:3] == ["예상 합계", "1일차", "2일차"]
         assert "deletedRows" not in view and not view["officer"]
         # Another device cannot change the row. The owner updates one value and keeps the rest.
         thief = "another-device-key-long"
@@ -80,6 +99,7 @@ def test_table_ownership_and_officer_rights(tmp_path):
         assert post("", other, name="NDD", key=thief, values=dict(petMerge=2)).status_code == 200
         assert post("", guest, name="NDD", key=KEY, values=dict(petMerge=3)).status_code == 403
         bonus = dict(skill=0, mount=0, petMerge=40, mountMerge=0)
+        assert post("/bonus", officer, **bonus, day5=41).status_code == 422
         assert post("/bonus", officer, **bonus).status_code == 200
         assert post("/estimate", guest, petMerge=2).json()["points"] == 3500
 

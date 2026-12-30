@@ -21,11 +21,13 @@ internal class ScanPage(private val host: Activity, private val scan: () -> Unit
     private val start = Ui.button(host, "스캔 시작") { scan() }
     private val points = Ui.text(host, "—", 30f).apply { gravity = Gravity.CENTER }
     private val parts = Ui.text(host, "", 13f, Ui.MUTED).apply { gravity = Gravity.CENTER; setLineSpacing(0f, 1.2f) }
+    private val days = (1..5).map { Ui.text(host, "—", 12f).apply { gravity = Gravity.CENTER; maxLines = 1 } }
     private val name = Ui.input(host, "게임 닉네임").apply {
         filters = arrayOf(android.text.InputFilter.LengthFilter(20))
         setText(Resources.name(host))
     }
-    private val upload = Ui.button(host, "재화표에 올리기") { send() }
+    private val state = Ui.text(host, "", 13f, Ui.MUTED).apply { setLineSpacing(0f, 1.2f) }
+    private val upload = Ui.button(host, "고친 내용 올리기") { send() }
     private var shown = -1
     private var filling = false
     private var run = 0
@@ -35,15 +37,26 @@ internal class ScanPage(private val host: Activity, private val scan: () -> Unit
         orientation = VERTICAL
         val gap = Ui.dp(host, 12f)
         val guide = Ui.card(host)
-        guide.addView(Ui.text(host, "스캔을 켜고 게임에서 스킬, 펫, 기술 트리, 탈것 소환, 펫 합성, 탈것 합성 화면을 한 번씩 열어 주세요. 합성 화면에서는 합칠 것을 모두 선택하세요. 기술 트리 → 힘 → 총 보너스를 맨 아래로 내리면 추가 탈것 소환도 읽습니다.", 14f, Ui.MUTED)
+        guide.addView(Ui.text(host, "스캔을 켜고 게임의 메인 화면, 스킬, 펫, 기술 트리, 탈것 소환, 펫 합성, 탈것 합성 화면을 한 번씩 열어 주세요. 합성 화면에서는 합칠 것을 모두 선택하세요. 추가 탈것은 기술 트리 → 힘 → 총 보너스, 추가 알과 스킬 소환은 스킬, 펫 & 기술 → 총 보너스를 아래로 내리면 읽습니다. 끝내면 재화표가 새 숫자로 바뀝니다.", 14f, Ui.MUTED)
             .apply { setLineSpacing(0f, 1.2f) })
         guide.addView(start, Ui.row(top = gap))
         addView(guide, Ui.row())
 
         val result = Ui.card(host)
-        result.addView(Ui.text(host, "예상 전쟁 점수", 14f, Ui.MUTED).apply { gravity = Gravity.CENTER }, Ui.row())
+        result.addView(Ui.text(host, "예상 전쟁 점수 합계", 14f, Ui.MUTED).apply { gravity = Gravity.CENTER }, Ui.row())
         result.addView(points, Ui.row())
-        result.addView(parts, Ui.row(top = Ui.dp(host, 2f)))
+        result.addView(LinearLayout(host).apply {
+            days.forEachIndexed { i, view ->
+                addView(LinearLayout(host).apply {
+                    orientation = VERTICAL
+                    addView(Ui.text(host, "${i + 1}일차", 12f, Ui.MUTED).apply { gravity = Gravity.CENTER }, Ui.row())
+                    addView(view, Ui.row())
+                }, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+            }
+        }, Ui.row(top = Ui.dp(host, 6f)))
+        result.addView(parts, Ui.row(top = Ui.dp(host, 6f)))
+        result.addView(Ui.text(host, "일차별 점수는 그날 모두 썼을 때의 값입니다. 합계에는 같은 재화를 한 번만 더합니다.", 12f, Ui.MUTED)
+            .apply { gravity = Gravity.CENTER }, Ui.row(top = Ui.dp(host, 6f)))
         for (field in Resources.Field.entries) {
             val input = Ui.input(host, "").apply {
                 gravity = Gravity.END or Gravity.CENTER_VERTICAL
@@ -67,6 +80,12 @@ internal class ScanPage(private val host: Activity, private val scan: () -> Unit
         val share = Ui.card(host)
         share.addView(Ui.text(host, "닉네임", 14f, Ui.MUTED))
         share.addView(name, Ui.row(top = Ui.dp(host, 4f)))
+        name.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(s: Editable?) = Resources.saveName(host, s.toString())
+        })
+        share.addView(state, Ui.row(top = Ui.dp(host, 8f)))
         share.addView(upload, Ui.row(top = gap))
         addView(share, Ui.row(top = gap))
         refresh()
@@ -79,9 +98,21 @@ internal class ScanPage(private val host: Activity, private val scan: () -> Unit
             start.text = label
             start.paint(if (ScanService.running) Ui.RED else Ui.BLUE)
         }
+        val waiting = Resources.waiting(host)
+        val note = when {
+            Resources.sending -> "재화표에 올리는 중"
+            ScanService.running -> "스캔을 끝내면 재화표에 자동으로 올라갑니다."
+            waiting && Resources.name(host).isEmpty() -> "게임 메인 화면을 스캔하거나 닉네임을 적어 주세요."
+            waiting -> "아직 올리지 않은 숫자가 있습니다."
+            Resources.values(host).isEmpty() -> "스캔을 끝내면 재화표에 자동으로 올라갑니다."
+            else -> "재화표에 올렸습니다."
+        }
+        if (state.text.toString() != note) state.text = note
+        upload.visibility = if (waiting && !Resources.sending && !ScanService.running) VISIBLE else GONE
         if (shown == Resources.version) return
         shown = Resources.version
         val values = Resources.values(host)
+        if (name.text.isBlank()) name.setText(Resources.name(host))
         filling = true
         for ((field, input) in inputs) {
             val text = values[field]?.let { String.format(Locale.US, "%,d", it) }.orEmpty()
@@ -95,8 +126,7 @@ internal class ScanPage(private val host: Activity, private val scan: () -> Unit
         val out = LinkedHashMap<Resources.Field, Long>()
         for ((field, input) in inputs) {
             val value = Resources.parse(input.text.toString()) ?: continue
-            val low = if (field == Resources.Field.SKILL_COST || field == Resources.Field.MOUNT_COST) 1L else 0L
-            if (value !in low..field.limit) return null
+            if (value !in field.low..field.limit) return null
             out[field] = value
         }
         return out
@@ -124,6 +154,7 @@ internal class ScanPage(private val host: Activity, private val scan: () -> Unit
         val mine = ++run
         val values = typed()
         if (values.isNullOrEmpty()) {
+            days.forEach { it.text = "—" }
             points.text = "—"
             parts.text = if (values == null) "숫자를 확인해 주세요. 26.1k처럼 적어도 됩니다." else "아직 읽은 숫자가 없습니다"
             return
@@ -131,11 +162,17 @@ internal class ScanPage(private val host: Activity, private val scan: () -> Unit
         work({ GuildSession.call(host.applicationContext, "/api/resources/estimate", Resources.json(values)) }) { data, message ->
             if (mine != run) return@work
             if (data == null) {
+                days.forEach { it.text = "—" }
                 points.text = "—"
                 parts.text = message
                 return@work
             }
             points.text = String.format(Locale.US, "%,d", data.optLong("points"))
+            val daily = data.optJSONObject("days") ?: JSONObject()
+            days.forEachIndexed { i, view ->
+                val key = "${i + 1}"
+                view.text = if (daily.has(key)) String.format(Locale.US, "%,d", daily.optLong(key)) else "—"
+            }
             val found = data.optJSONObject("parts") ?: JSONObject()
             parts.text = listOf("skill" to "스킬", "mount" to "탈것", "petMerge" to "펫 합성", "mountMerge" to "탈것 합성").mapNotNull { (key, label) ->
                 found.optJSONObject(key)?.let { String.format(Locale.US, "%s %,d회 %,d점", label, it.optLong("count"), it.optLong("points")) }
@@ -143,23 +180,14 @@ internal class ScanPage(private val host: Activity, private val scan: () -> Unit
         }
     }
 
-    private fun toast(text: String) = Toast.makeText(host, text, Toast.LENGTH_LONG).show()
-
+    /** Only for numbers corrected by hand, a changed nickname, or an upload that failed. */
     private fun send() {
-        val nickname = name.text.toString().trim()
-        val values = typed()
-        when {
-            nickname.isEmpty() -> return toast("닉네임을 적어 주세요.")
-            values == null -> return toast("숫자를 확인해 주세요.")
-            values.isEmpty() -> return toast("먼저 스캔하거나 숫자를 적어 주세요.")
-        }
-        Resources.saveName(host, nickname)
+        if (typed() == null) return Toast.makeText(host, "숫자를 확인해 주세요.", Toast.LENGTH_LONG).show()
         upload.isEnabled = false
         val app = host.applicationContext
-        val body = JSONObject().put("name", nickname).put("key", Resources.key(app)).put("values", Resources.json(requireNotNull(values)))
-        work({ GuildSession.call(app, "/api/resources", body) }) { data, message ->
-            upload.isEnabled = true
-            toast(if (data != null) "재화표에 올렸습니다." else message)
-        }
+        Thread {
+            Resources.upload(app) { text -> ui.post { Toast.makeText(app, text, Toast.LENGTH_LONG).show() } }
+            ui.post { upload.isEnabled = true }
+        }.start()
     }
 }

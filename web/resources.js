@@ -12,7 +12,8 @@
       eggShell: 'egg',
       greenPotion: 'potion',
     },
-    UNITS = { skill: '회', mount: '회' },
+    UNITS = { skill: '회', mount: '회', eggShell: '개' },
+    DAYS = [1, 2, 3, 4, 5],
     FIELDS = [
       ['skillTicket', '스킬 티켓'],
       ['skillCost', '스킬 5회 비용'],
@@ -20,9 +21,13 @@
       ['mountCost', '탈것 1회 비용'],
       ['petMerge', '합칠 펫과 알 수'],
       ['mountMerge', '합칠 탈것 수'],
-      ['mountExtra', '추가 탈것 소환 (%)'],
       ['eggShell', '알껍질'],
+      ['eggCost', '알 1회 비용'],
       ['greenPotion', '녹색 물약'],
+      ['mountExtra', '추가 탈것 소환 (%)'],
+      ['mountDiscount', '탈것 비용 할인 (%)'],
+      ['eggExtra', '추가 알 소환 (%)'],
+      ['skillDiscount', '스킬 비용 할인 (%)'],
     ],
     memory = {};
   let view = null,
@@ -199,12 +204,10 @@
           } else if (key === 'at') td.textContent = age(cell.value);
           else {
             td.textContent = digits(cell.value);
-            if (cell.points !== undefined)
-              td.append(
-                make('small', {
-                  textContent: (UNITS[key] ? digits(cell.count) + UNITS[key] + ' · ' : '') + digits(cell.points) + '점',
-                }),
-              );
+            const notes = [];
+            if (UNITS[key] && cell.count != null) notes.push(digits(cell.count) + UNITS[key]);
+            if (cell.points !== undefined) notes.push(digits(cell.points) + '점');
+            if (notes.length) td.append(make('small', { textContent: notes.join(' · ') }));
           }
           tr.append(td);
         }
@@ -214,8 +217,10 @@
     document.querySelector('.scroll').scrollLeft = scroll;
     $('empty').hidden = view.rows.length > 0;
     $('empty').textContent = '아직 등록한 사람이 없습니다. 위 버튼으로 첫 번째로 등록해 보세요.';
-    const shown = view.columns.some((c) => c.key === 'points');
-    $('sumPoints').textContent = shown ? digits(view.rows.reduce((sum, r) => sum + (r.cells.points.value || 0), 0)) : '—';
+    const total = (key) =>
+      view.columns.some((c) => c.key === key) ? digits(view.rows.reduce((sum, r) => sum + (r.cells[key].value || 0), 0)) : '—';
+    $('sumPoints').textContent = total('points');
+    showDays('sumDays', (day) => total('day' + day));
     $('sumPeople').textContent = view.rows.length + '명';
     $('mineBtn').textContent = view.rows.some((r) => r.name === mine) ? '내 재화 수정' : '내 재화 등록';
     $('officerBtn').textContent = view.officer ? '간부 로그아웃' : '간부 로그인';
@@ -229,7 +234,12 @@
       change('/row', { name: r.label, action: 'restore' }, '닉네임을 되돌렸습니다.'),
     );
     for (const input of $('bonusForm').elements)
-      if (input.name && input !== document.activeElement) input.value = view.bonus[input.name];
+      if (input.name && input !== document.activeElement) input.value = view.bonus[input.name] ?? 0;
+  }
+  function showDays(id, text) {
+    $(id).replaceChildren(
+      ...DAYS.map((day) => make('div', {}, make('span', { textContent: day + '일차' }), make('strong', { textContent: text(day) }))),
+    );
   }
   function chips(id, title, items, restore) {
     $(id).hidden = !items.length;
@@ -297,16 +307,19 @@
     }
     if (values.skillCost !== undefined) values.skillCount = 5;
     if (values.mountCost !== undefined) values.mountCount = 1;
+    if (values.eggCost !== undefined) values.eggCount = 1;
     return values;
   }
   async function showEstimate() {
     const run = ++estimateRun;
-    let text = '—';
+    let result = null;
     try {
       const values = readForm();
-      if (Object.keys(values).length) text = digits((await api('/api/resources/estimate', values)).points);
+      if (Object.keys(values).length) result = await api('/api/resources/estimate', values);
     } catch {}
-    if (run === estimateRun) $('entryPoints').textContent = text;
+    if (run !== estimateRun) return;
+    $('entryPoints').textContent = result ? digits(result.points) : '—';
+    showDays('entryDays', (day) => (result?.days?.[day] == null ? '—' : digits(result.days[day])));
   }
   function openEntry(name, values, other) {
     editing = { other };
@@ -320,6 +333,7 @@
       // Prices are stored per press of the button. This form always shows five skills and one mount.
       if (key === 'skillCost' && value) value = Math.round((value / values.skillCount) * 5);
       if (key === 'mountCost' && value) value = Math.round(value / values.mountCount);
+      if (key === 'eggCost' && value) value = Math.round(value / values.eggCount);
       form[key].value = value == null ? '' : value;
     }
     showEstimate();
@@ -397,7 +411,7 @@
     event.preventDefault();
     const body = {};
     for (const input of $('bonusForm').elements) if (input.name) body[input.name] = parse(input.value) ?? 0;
-    if (Object.values(body).some((n) => !(n >= 0 && n <= 80))) return toast('보너스는 0~80으로 적어 주세요.');
+    if (Object.values(body).some((n) => !(n >= 0 && n <= 40))) return toast('보너스는 0~40으로 적어 주세요.');
     change('/bonus', body, '보너스를 저장했습니다.');
   };
   for (const button of document.querySelectorAll('[data-close]')) button.onclick = () => button.closest('dialog').close();

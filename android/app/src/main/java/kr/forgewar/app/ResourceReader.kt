@@ -15,7 +15,7 @@ internal object ResourceReader {
         operator fun get(x: Int, y: Int) = data[y * w + x]
     }
 
-    enum class Screen { SKILL, PET, TECH, MOUNT, PET_MERGE, MOUNT_MERGE, BONUS }
+    enum class Screen { SKILL, PET, TECH, MOUNT, PET_MERGE, MOUNT_MERGE, BONUS, HOME }
 
     /** [values] is empty when the screen is open but the number on it cannot be used yet. */
     data class Reading(val screen: Screen, val values: Map<String, Long>)
@@ -48,7 +48,7 @@ internal object ResourceReader {
 
     fun read(p: Pixels): Reading? {
         if (p.w < 320 || p.h < p.w * 1.5) return null
-        return tabs(p) ?: merge(p) ?: mount(p) ?: bonus(p)
+        return tabs(p) ?: merge(p) ?: mount(p) ?: bonus(p) ?: name(p)?.let { Reading(Screen.HOME, emptyMap()) }
     }
 
     private fun Pixels.x(f: Double) = (w * f).toInt().coerceIn(0, w - 1)
@@ -73,7 +73,14 @@ internal object ResourceReader {
                     Reading(Screen.SKILL, if (have != null && cost != null)
                         mapOf("skillTicket" to have, "skillCost" to cost.first, "skillCount" to cost.second) else emptyMap())
                 }
-                1 -> Reading(Screen.PET, amount(first)?.let { mapOf("eggShell" to it) }.orEmpty())
+                1 -> {
+                    val values = LinkedHashMap<String, Long>()
+                    amount(first)?.let { values["eggShell"] = it }
+                    // The summon button sits between the pets and the nests, well above the tabs.
+                    runs(p, p.x(.36), y - p.size(.9), y - p.size(.4), p.size(.11), ::button).lastOrNull()?.let { cost(p, it, .345, .655) }
+                        ?.let { values["eggCost"] = it.first; values["eggCount"] = it.second }
+                    Reading(Screen.PET, if ("eggShell" in values) values else emptyMap())
+                }
                 else -> Reading(Screen.TECH, amount(pills.getOrNull(1))?.let { mapOf("greenPotion" to it) }.orEmpty())
             }
         }
@@ -123,13 +130,43 @@ internal object ResourceReader {
         return Reading(screen, mapOf(key to 0L))
     }
 
+    /**
+     * A white popup over a dimmed page. Either edge may lie under the progress window, and the list is
+     * shorter for some players, so this is generous. The text decides whether it is a total bonus list.
+     */
     private fun bonus(p: Pixels): Reading? {
-        val panel = runs(p, p.x(.12), 0, p.h, p.size(.7), ::white).firstOrNull() ?: return null
-        for (f in listOf(.05, .95)) for (i in 1..5) {
-            val c = p[p.x(f), panel.first + panel.count() * i / 7]
-            if (max(r(c), max(g(c), b(c))) > 130) return null
+        val panel = listOf(.12, .88).firstNotNullOfOrNull { runs(p, p.x(it), 0, p.h, p.size(.4), ::white).firstOrNull() } ?: return null
+        for (f in listOf(.04, .96)) {
+            val lit = (1..7).count { i ->
+                val c = p[p.x(f), panel.first + panel.count() * i / 8]
+                max(r(c), max(g(c), b(c))) > 130
+            }
+            if (lit > 2) return null
         }
         return Reading(Screen.BONUS, emptyMap())
+    }
+
+    class Box(val left: Int, val top: Int, val right: Int, val bottom: Int)
+
+    /** The nickname on the main screen: the upper half of the black-edged plate beside the portrait. */
+    fun name(p: Pixels): Box? {
+        val x = p.x(.407)
+        fun black(c: Int) = max(r(c), max(g(c), b(c))) <= 32
+        val edge = p.size(.0035).coerceAtLeast(2)
+        for (inside in runs(p, x, 0, (p.h * .2).toInt(), p.size(.06)) { !black(it) }) {
+            if (inside.count() > p.size(.1) || inside.first < edge) continue
+            val middle = p[x, (inside.first + inside.last) / 2]
+            if ((inside.first + 2..inside.last - 2).any { !near(p[x, it], r(middle), g(middle), b(middle), 10) }) continue
+            if ((1..edge).any { !black(p[x, inside.first - it]) || !black(p[x, inside.last + it]) }) continue
+            val row = (inside.first + inside.last) / 2
+            // The portrait's frame closes the plate on the left and its own edge on the right.
+            if ((p.x(.135)..p.x(.165)).none { black(p[it, row]) } || (p.x(.41)..p.x(.44)).none { black(p[it, row]) }) continue
+            val box = Box(p.x(.165), inside.first, p.x(.405), inside.first + inside.count() * 46 / 100)
+            // Behind a popup the letters are gray.
+            val ink = (box.top until box.bottom).sumOf { y -> (box.left until box.right).count { white(p[it, y]) } }
+            if (ink >= p.size(.02)) return box
+        }
+        return null
     }
 
     /** Price and number of draws on a summon button, for example `소환 x5` above `160`. */

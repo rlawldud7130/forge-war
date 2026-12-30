@@ -22,10 +22,13 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.SystemClock
 import android.view.Gravity
+import android.view.View
 import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
 import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.Text
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.TextRecognizer
 import com.google.mlkit.vision.text.korean.KoreanTextRecognizerOptions
@@ -45,13 +48,16 @@ class ScanService : Service() {
     }
 
     private enum class Step(val label: String, val screen: ResourceReader.Screen, val hint: String = "읽는 중") {
+        NAME("닉네임", ResourceReader.Screen.HOME),
         SKILL("스킬", ResourceReader.Screen.SKILL),
         PET("펫", ResourceReader.Screen.PET),
         TECH("기술 트리", ResourceReader.Screen.TECH),
-        BONUS("힘 총 보너스", ResourceReader.Screen.BONUS, "맨 아래로"),
         MOUNT("탈것 소환", ResourceReader.Screen.MOUNT),
         PET_MERGE("펫 합성", ResourceReader.Screen.PET_MERGE, "모두 선택"),
-        MOUNT_MERGE("탈것 합성", ResourceReader.Screen.MOUNT_MERGE, "모두 선택")
+        MOUNT_MERGE("탈것 합성", ResourceReader.Screen.MOUNT_MERGE, "모두 선택"),
+        MOUNT_BONUS("추가 탈것", ResourceReader.Screen.BONUS, "아래로"),
+        EGG_BONUS("추가 알", ResourceReader.Screen.BONUS, "아래로"),
+        SKILL_BONUS("스킬 소환", ResourceReader.Screen.BONUS, "아래로")
     }
 
     private val handler = Handler(Looper.getMainLooper())
@@ -72,12 +78,14 @@ class ScanService : Service() {
     private var since = 0L
     private var saved: ResourceReader.Reading? = null
     private var nextText = 0L
+    private var lastText: Any? = null
 
     private var overlay: LinearLayout? = null
     private lateinit var title: TextView
     private val rows = HashMap<Step, TextView>()
     private val done = HashMap<Step, String>()
-    private var open: Step? = null
+    private var open: ResourceReader.Screen? = null
+    private var finish: TextView? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -152,39 +160,78 @@ class ScanService : Service() {
         }
         // An unchanged screen sends no new frame, so the last reading simply keeps ageing.
         val current = reading
-        val step = Step.entries.firstOrNull { it.screen == current?.screen }
-        handler.post { show(step) }
-        if (current == null || step == null || now - since < 400) return
-        if (step == Step.BONUS) {
-            readBonus(now)
-        } else if (current != saved && current.values.isNotEmpty()) {
+        handler.post { show(current?.screen) }
+        if (current == null || now - since < 400) return
+        val step = Step.entries.first { it.screen == current.screen }
+        if (current.screen == ResourceReader.Screen.BONUS) readBonus(now)
+        else if (current.screen == ResourceReader.Screen.HOME) readName(now)
+        else if (current != saved && current.values.isNotEmpty()) {
             saved = current
-            keep(step, Resources.convert(current.values))
+            val found = Resources.convert(current.values)
+            Resources.add(this, found)
+            mark(step, String.format(Locale.US, "%,d", found.values.first()))
         }
     }
 
-    private fun keep(step: Step, found: Map<Resources.Field, Long>) {
-        Resources.add(this, found)
-        val text = String.format(Locale.US, "%,d", found.values.first())
-        handler.post {
-            done[step] = text + if (step == Step.BONUS) "%" else ""
-            show(open)
-        }
+    private fun mark(step: Step, text: String) = handler.post {
+        done[step] = text
+        show(open)
     }
 
-    /** Only this list needs real text recognition. It runs on the phone. */
-    private fun readBonus(now: Long) {
-        if (recognizing || now < nextText) return
-        val source = buffer ?: return
-        nextText = now + 700
+    /** Text recognition for the few places that need it. It runs on the phone. Two equal results in a row count. */
+    private fun <T : Any> recognize(now: Long, picture: Bitmap, parse: (List<Text.Line>) -> T?, use: (T) -> Unit) {
+        nextText = now + 600
         recognizing = true
-        val copy = source.copy(Bitmap.Config.ARGB_8888, false)
         val recognizer = korean ?: TextRecognition.getClient(KoreanTextRecognizerOptions.Builder().build()).also { korean = it }
-        recognizer.process(InputImage.fromBitmap(copy, 0)).addOnCompleteListener(RosterScanner.worker) { task ->
-            val lines = if (task.isSuccessful) task.result?.textBlocks.orEmpty().flatMap { block -> block.lines.map { it.text } } else emptyList()
-            copy.recycle()
+        recognizer.process(InputImage.fromBitmap(picture, 0)).addOnCompleteListener(RosterScanner.worker) { task ->
+            val found = if (task.isSuccessful) parse(task.result?.textBlocks.orEmpty().flatMap { it.lines }) else null
+            picture.recycle()
+            if (found != null && found == lastText && !destroyed) use(found)
+            lastText = found
             recognizing = false
-            Resources.mountExtra(lines)?.let { if (!destroyed) keep(Step.BONUS, mapOf(Resources.Field.MOUNT_EXTRA to it)) }
+        }
+    }
+
+    private fun readBonus(now: Long) {
+        val source = buffer
+        if (recognizing || now < nextText || source == null) return
+        recognize(now, source.copy(Bitmap.Config.ARGB_8888, false), { Resources.bonuses(rows(it)).ifEmpty { null } }) { found ->
+            Resources.add(this, found)
+            val all = Resources.values(this)
+            fun put(step: Step, extra: Resources.Field?, save: Resources.Field?) {
+                if (found.keys.none { it == extra || it == save }) return
+                mark(step, listOfNotNull(all[extra]?.let { "+$it%" }, all[save]?.let { "-$it%" }).joinToString(" "))
+            }
+            put(Step.MOUNT_BONUS, Resources.Field.MOUNT_EXTRA, Resources.Field.MOUNT_SAVE)
+            put(Step.EGG_BONUS, Resources.Field.EGG_EXTRA, null)
+            put(Step.SKILL_BONUS, null, Resources.Field.SKILL_SAVE)
+        }
+    }
+
+    /** A label and its percentage can come back as separate lines, so lines at one height are joined. */
+    private fun rows(lines: List<Text.Line>): List<String> {
+        val rows = ArrayList<ArrayList<Pair<android.graphics.Rect, String>>>()
+        for (line in lines) {
+            val box = line.boundingBox ?: continue
+            val row = rows.firstOrNull { kotlin.math.abs(it[0].first.centerY() - box.centerY()) < box.height() * .5 }
+                ?: ArrayList<Pair<android.graphics.Rect, String>>().also { rows.add(it) }
+            row.add(box to line.text)
+        }
+        return rows.map { row -> row.sortedBy { it.first.left }.joinToString(" ") { it.second } }
+    }
+
+    private fun readName(now: Long) {
+        val source = buffer
+        val image = reader
+        if (Step.NAME in done || recognizing || now < nextText || source == null || image == null) return
+        val box = ResourceReader.name(ResourceReader.Pixels(image.width, image.height, pixels)) ?: return
+        val part = Bitmap.createBitmap(source, box.left, box.top, box.right - box.left, box.bottom - box.top)
+        // Small letters are read far better when enlarged.
+        val large = Bitmap.createScaledBitmap(part, part.width * 3, part.height * 3, true)
+        if (large !== part) part.recycle()
+        recognize(now, large, { lines -> Resources.nickname(lines.map { it.text }) }) { found ->
+            Resources.foundName(this, found)
+            mark(Step.NAME, found)
         }
     }
 
@@ -202,7 +249,7 @@ class ScanService : Service() {
             startActivity(Intent(c, MainActivity::class.java).putExtra("tab", MainActivity.SCAN)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
             stopSelf()
-        }.apply { textSize = 14f; minHeight = Ui.dp(c, 44f) }, Ui.row(top = Ui.dp(c, 8f)))
+        }.apply { textSize = 14f; minHeight = Ui.dp(c, 44f); finish = this }, Ui.row(top = Ui.dp(c, 8f)))
         val params = WindowManager.LayoutParams(Ui.dp(c, 126f), WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT)
         params.alpha = .92f
@@ -212,21 +259,28 @@ class ScanService : Service() {
         show(null)
     }
 
-    private fun show(step: Step?) {
-        if (overlay == null) return
-        open = step
+    private fun show(screen: ResourceReader.Screen?) {
+        val box = overlay ?: return
+        // The bonus list runs under this window, so it shrinks and waits at the top until the list is closed.
+        val bonus = screen == ResourceReader.Screen.BONUS
+        if (bonus != (open == ResourceReader.Screen.BONUS)) {
+            box.tag = if (bonus) OverlayOptions.TOP else null
+            finish?.visibility = if (bonus) View.GONE else View.VISIBLE
+            for ((one, view) in rows) view.visibility = if (bonus && one.screen != screen) View.GONE else View.VISIBLE
+        }
+        open = screen
         val head = "재화 스캔 ${done.size}/${Step.entries.size}"
         if (title.text.toString() != head) title.text = head
         for ((one, view) in rows) {
             val value = done[one]
             val text = when {
                 value != null -> "✓ ${one.label} $value"
-                one == step -> "▸ ${one.label} · ${one.hint}"
+                one.screen == screen -> "▸ ${one.label} · ${one.hint}"
                 else -> "· ${one.label}"
             }
             if (view.text.toString() != text) {
                 view.text = text
-                view.setTextColor(if (value != null) 0xff8df0a4.toInt() else if (one == step) Ui.GOLD else -1)
+                view.setTextColor(if (value != null) 0xff8df0a4.toInt() else if (one.screen == screen) Ui.GOLD else -1)
             }
         }
     }
@@ -236,6 +290,10 @@ class ScanService : Service() {
         running = false
         overlay?.let { runCatching { windows.removeView(it) } }
         overlay = null
+        if (done.isNotEmpty()) {
+            val app = applicationContext
+            Thread { Resources.upload(app) { text -> handler.post { Toast.makeText(app, text, Toast.LENGTH_LONG).show() } } }.start()
+        }
         display?.release()
         projection?.stop()
         worker.removeCallbacks(loop)

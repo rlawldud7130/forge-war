@@ -100,10 +100,23 @@ try {
             Shot "scan-$($File.BaseName)"
             Adb shell rm "/data/local/tmp/$($File.Name)"
         }
-        # The floating window is not part of the accessibility dump, so its default place is used.
-        Adb shell input tap 911 1204 | Out-Null
+        # Finishing uploads by itself. A test must never write to the real table, so the network goes off first.
+        Adb shell cmd connectivity airplane-mode enable | Out-Null
         Start-Sleep 4
+        $Net = (Adb shell ping -c 1 -W 2 8.8.8.8) -join ' '
+        $Mode = "$(Adb shell settings get global airplane_mode_on)".Trim()
+        if ($Mode -ne '1' -or $Net -match ' 0% packet loss') { throw 'network is still on, not finishing the scan' }
+        # The floating window is not part of the accessibility dump, so its frame comes from the window manager.
+        $Boxes = [regex]::Matches(((Adb shell dumpsys window windows) -join "`n"), '(?s)ty=APPLICATION_OVERLAY.*?\bframe=\[(\d+),(\d+)\]\[(\d+),(\d+)\]')
+        foreach ($Box in $Boxes) {
+            $N = 1..4 | ForEach-Object { [int]$Box.Groups[$_].Value }
+            Write-Host "overlay $N"
+            if ($N[2] - $N[0] -lt 500) { Adb shell input tap ([int](($N[0] + $N[2]) / 2)) ($N[3] - 79) | Out-Null; break }
+        }
+        Start-Sleep 4
+        Start-Sleep 8
         Shot 'scan9'
+        Adb shell run-as $App cat shared_prefs/resource.xml
         Adb shell input swipe 540 1800 540 500 300
         Start-Sleep 1
         Shot 'scan9b'

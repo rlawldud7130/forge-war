@@ -12,10 +12,19 @@ from .store import digest
 
 # War points of game 2.13.0, listed by forgemaster.pro. Change them here, not in the app.
 POINTS = dict(skill=125, mount=600, petMerge=1250, mountMerge=600)
-BASE_COST = dict(skill=(200, 5), mount=(50, 1))
+BASE_COST = dict(skill=(200, 5), mount=(50, 1), egg=(100, 1))
+# What scores on each war day. Every action counts on two days, but a resource is spent only once.
+WAR_DAYS = {
+    1: ("skill",),
+    2: ("mount", "mountMerge"),
+    3: ("skill", "petMerge"),
+    4: ("mount", "mountMerge"),
+    5: ("petMerge",),
+}
 
 COLUMNS = dict(
-    points="예상 점수",
+    points="예상 합계",
+    **{f"day{day}": f"{day}일차" for day in WAR_DAYS},
     skill="스킬 티켓",
     mount="태엽",
     petMerge="펫 합성",
@@ -53,6 +62,11 @@ class Values(Strict):
     mountCost: int | None = Cost
     mountCount: int | None = Field(default=None, ge=1, le=1000)
     mountExtra: int | None = Field(default=None, ge=0, le=100)
+    mountDiscount: int | None = Field(default=None, ge=0, le=90)
+    skillDiscount: int | None = Field(default=None, ge=0, le=90)
+    eggCost: int | None = Cost
+    eggCount: int | None = Field(default=None, ge=1, le=1000)
+    eggExtra: int | None = Field(default=None, ge=0, le=100)
     petMerge: int | None = Field(default=None, ge=0, le=100_000)
     mountMerge: int | None = Field(default=None, ge=0, le=100_000)
     eggShell: int | None = Amount
@@ -90,37 +104,59 @@ class RowAction(Strict):
     _name = field_validator("name")(clean_name)
 
 
+Percent = Field(default=0, ge=0, le=40)
+
+
 class Bonus(Strict):
-    skill: int = Field(ge=0, le=80)
-    mount: int = Field(ge=0, le=80)
-    petMerge: int = Field(ge=0, le=80)
-    mountMerge: int = Field(ge=0, le=80)
+    """Clan tech. An action's bonus and the bonus of the war day add up."""
+
+    skill: int = Percent
+    mount: int = Percent
+    petMerge: int = Percent
+    mountMerge: int = Percent
+    day1: int = Percent
+    day2: int = Percent
+    day3: int = Percent
+    day4: int = Percent
+    day5: int = Percent
 
 
-NO_BONUS = dict(skill=0, mount=0, petMerge=0, mountMerge=0)
+NO_BONUS = Bonus().model_dump()
+
+
+def summons(values, key, field):
+    """How many summons the amount pays for, with the extra ones of the tech tree."""
+    have = values.get(field)
+    if have is None:
+        return None
+    cost, count = values.get(key + "Cost"), values.get(key + "Count")
+    if not cost or not count:
+        # The scanned button already shows the lower price. The discount only replaces a missing one.
+        cost, count = BASE_COST[key]
+        cost = cost * (100 - (values.get(key + "Discount") or 0)) // 100
+    return have // cost * count * (100 + (values.get(key + "Extra") or 0)) // 100
 
 
 def estimate(values, bonus=NO_BONUS):
-    """How many times each action is possible, and its points. Missing values stay out of the sum."""
-    counts = {}
-    for key, field in (("skill", "skillTicket"), ("mount", "mountKey")):
-        have = values.get(field)
-        if have is None:
-            continue
-        cost, count = values.get(key + "Cost"), values.get(key + "Count")
-        if not cost or not count:
-            cost, count = BASE_COST[key]
-        counts[key] = have // cost * count
-    if "mount" in counts:
-        counts["mount"] = counts["mount"] * (100 + (values.get("mountExtra") or 0)) // 100
-    for key in ("petMerge", "mountMerge"):
-        if values.get(key) is not None:
-            counts[key] = values[key]
-    parts = {
-        k: dict(count=n, points=n * POINTS[k] * (100 + bonus.get(k, 0)) // 100)
-        for k, n in counts.items()
-    }
-    return dict(parts=parts, points=sum(p["points"] for p in parts.values()))
+    """Counts and points of each action, points of each war day if everything it takes is spent that
+    day, and the total with every resource spent once on its better day. Missing values stay out."""
+    counts = dict(
+        skill=summons(values, "skill", "skillTicket"),
+        mount=summons(values, "mount", "mountKey"),
+        petMerge=values.get("petMerge"),
+        mountMerge=values.get("mountMerge"),
+    )
+    parts, days = {}, {}
+    for day, actions in WAR_DAYS.items():
+        for key in actions:
+            if counts[key] is None:
+                continue
+            percent = 100 + bonus.get(key, 0) + bonus.get(f"day{day}", 0)
+            points = counts[key] * POINTS[key] * percent // 100
+            days[day] = days.get(day, 0) + points
+            best = max(points, parts[key]["points"] if key in parts else 0)
+            parts[key] = dict(count=counts[key], points=best)
+    return dict(parts=parts, days=days, points=sum(p["points"] for p in parts.values()))
 
 
 class Table:
@@ -152,13 +188,16 @@ class Table:
             result = estimate(values, bonus)
             cells = dict(
                 points=dict(value=result["points"] if result["parts"] else None),
+                **{f"day{day}": dict(value=result["days"].get(day)) for day in WAR_DAYS},
                 skill=dict(value=values.get("skillTicket"), **result["parts"].get("skill", {})),
                 mount=dict(value=values.get("mountKey"), **result["parts"].get("mount", {})),
                 petMerge=dict(value=values.get("petMerge"), **result["parts"].get("petMerge", {})),
                 mountMerge=dict(
                     value=values.get("mountMerge"), **result["parts"].get("mountMerge", {})
                 ),
-                eggShell=dict(value=values.get("eggShell")),
+                eggShell=dict(
+                    value=values.get("eggShell"), count=summons(values, "egg", "eggShell")
+                ),
                 greenPotion=dict(value=values.get("greenPotion")),
                 at=dict(value=row["at"]),
             )

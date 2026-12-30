@@ -229,34 +229,234 @@
       text(done >= 50 ? '적 21명 · 모두 확인 · 공유됨' : `적 ${Math.round(done * 0.42)}명 · ${done}/50명 확인`, X + 12, Y + 32, 10.5, '#fff', 'left');
     }
   }
-  function ticket(x, y, color = '#2fd14a') {
-    box(x - 12, y - 7, 24, 14, 3, color, 2);
-    text('★', x, y + 0.5, 9, '#fff3c4');
+  /** A smaller phone with its center at cx, cy. */
+  function small(cx, cy, scale, draw) {
+    g.save();
+    g.translate(cx, cy);
+    g.scale(scale, scale);
+    g.translate(-150, -190);
+    phone(draw);
+    g.restore();
   }
-  function amount(x, y, value, color) {
-    box(x, y, 70, 19, 7, '#676767', 2);
-    ticket(x + 6, y + 10, color);
-    text(value, x + 64, y + 10.5, 12, '#fff', 'right', 2.6);
+  function server(x, y, busy) {
+    box(x - 40, y - 34, 80, 68, 11, SLATE, 3);
+    for (let i = 0; i < 3; i++) {
+      box(x - 32, y - 26 + i * 18, 64, 14, 4, '#27324a', 1.5);
+      g.beginPath();
+      g.arc(x - 24, y - 19 + i * 18, 2.8, 0, 7);
+      g.fillStyle = (busy * 9 + i) % 3 < 1.5 ? GREEN : '#2b7a48';
+      g.fill();
+      box(x - 14, y - 20.5 + i * 18, 38, 3, 1.5, '#7183a0', 0);
+    }
+    text('서버', x, y + 47, 14);
   }
-  function gamePage(name, value, color, extra) {
+  /** Numbers travelling from one place to another. */
+  function flow(p, x0, y0, x1, y1, color) {
+    g.setLineDash([3, 6]);
+    g.beginPath();
+    g.moveTo(x0, y0);
+    g.lineTo(x1, y1);
+    g.lineWidth = 2.5;
+    g.strokeStyle = '#9db4bd';
+    g.stroke();
+    g.setLineDash([]);
+    for (let k = 0; k < 3; k++) {
+      const q = (p * 2.4 + k / 3) % 1;
+      g.globalAlpha = Math.min(1, q * 5, (1 - q) * 5);
+      box(mix(x0, x1, q) - 12, mix(y0, y1, q) - 6.5, 24, 13, 6, color, 2);
+      text('46M', mix(x0, x1, q), mix(y0, y1, q) + 0.5, 8.5, '#fff');
+      g.globalAlpha = 1;
+    }
+  }
+  const sending = (p) => () => {
+    war(46353673 + p * 90000, 50165517 + p * 60000);
+    pill('점수 전송 중', GREEN);
+  };
+
+  // ---- the game's layout in plain shapes: where things are, not what they look like.
+  const PALE = '#d7d7d7',
+    TILES = ['#ffe58a', '#ffc9c9', '#bfe6ff', '#e0c2ff', '#c8efc0'];
+  function amount(x, y, value, color, w = 38) {
+    box(x + 4, y, w, 9, 4, '#676767', 1.5);
+    g.beginPath();
+    g.arc(x + 4, y + 4.5, 5.5, 0, 7);
+    g.fillStyle = color;
+    g.fill();
+    g.lineWidth = 1.5;
+    g.strokeStyle = INK;
+    g.stroke();
+    text(value, x + w + 1, y + 5, 7.5, '#fff', 'right', 1.8);
+  }
+  function dock() {
+    g.fillStyle = SLATE;
+    g.fillRect(X, Y + PH - 32, PW, 32);
+    g.fillStyle = INK;
+    g.fillRect(X, Y + PH - 33, PW, 1.5);
+    for (let i = 0; i < 5; i++) box(X + 9 + i * 35, Y + PH - 25, 18, 18, 6, ['#c9d3e0', '#a86f45', '#5aa9e6', GOLD, '#ff9d9d'][i], 1.8);
+  }
+  function home() {
+    g.fillStyle = TEAL;
+    g.fillRect(X, Y, PW, PH);
+    g.strokeStyle = '#17818a';
+    g.lineWidth = 1;
+    for (const [x, y, w] of [[60, 62, 34], [8, 74, 16], [118, 60, 18], [4, 170, 30], [140, 168, 18], [84, 172, 14]]) g.strokeRect(X + x, Y + y, w, w * 0.8);
+    g.fillStyle = '#0d5c64';
+    g.fillRect(X, Y + 102, PW, 1.5);
+    g.fillRect(X, Y + 152, PW, 1.5);
+    box(X + 24, Y + 18, 53, 15, 3, '#064145', 1.8);
+    box(X + 7, Y + 15, 19, 19, 4, '#fff', 1.8);
+    box(X + 12, Y + 19, 9, 9, 5, '#ffd9b0', 1.2);
+    text('NDD', X + 31, Y + 22.5, 7, '#fff', 'left', 1.6);
+    text('12t', X + 36, Y + 29, 6.5, GOLD, 'left', 1.6);
+    amount(X + 92, Y + 21, '17.6m', GOLD, 34);
+    amount(X + 132, Y + 21, '321', '#ff7da8', 34);
+    text('8-12', X + PW / 2, Y + 47, 11, '#fff', 'center', 3);
+    box(X + 36, Y + 122, 18, 24, 7, '#7c5cd6', 1.8);
+    box(X + 122, Y + 122, 18, 24, 7, '#4fd0e0', 1.8);
+    g.fillStyle = '#f1f1f1';
+    g.fillRect(X, Y + 192, PW, PH);
+    g.fillStyle = INK;
+    g.fillRect(X, Y + 191, PW, 1.5);
+    for (let i = 0; i < 8; i++) box(X + 9 + (i % 5) * 32.5, Y + 199 + Math.floor(i / 5) * 33, i === 7 ? 60 : 28, 28, 4, i === 7 ? '#c26be8' : '#ff9d1f', 1.8);
+    box(X + 64, Y + 270, 44, 28, 6, '#ffb03a', 2);
+    button('Lv 34', X + 113, Y + 272, 32, 24, BLUE, 0, 8);
+    dock();
+  }
+  function tabbed(on) {
+    g.fillStyle = PALE;
+    g.fillRect(X, Y + PH - 62, PW, 30);
+    box(X + 10, Y + PH - 54, PW - 20, 14, 4, SLATE, 1.8);
+    ['스킬', '펫', '기술 트리'].forEach((label, i) => {
+      if (i === on) box(X + 10 + i * 52, Y + PH - 56, 52, 17, 4, BLUE, 1.8);
+      text(label, X + 36 + i * 52, Y + PH - 47, i === on ? 8.5 : 7.5, '#fff', 'center', 1.8);
+    });
+    box(X + 8, Y + PH - 82, 13, 12, 3, RED, 1.8);
+    dock();
+    box(X + PW / 2 - 12, Y + PH - 29, 24, 24, 12, RED, 1.8);
+    text('✕', X + PW / 2, Y + PH - 16, 11, '#fff', 'center', 2);
+  }
+  function summon(label, price, y, color) {
+    box(X + 58, y, 60, 29, 5, '#0067ad', 1.8);
+    box(X + 59, y + 1, 58, 24, 4, BLUE, 0);
+    text(label, X + 88, y + 8, 9, '#fff', 'center', 2);
+    box(X + 72, y + 15, 9, 6, 2, color, 1.2);
+    text(price, X + 95, y + 18.5, 9, '#fff', 'center', 2);
+  }
+  function page(name) {
     g.fillStyle = '#fff';
     g.fillRect(X, Y, PW, PH);
-    text(name, X + PW / 2 + 22, Y + 26, 16, '#fff', 'center', 4);
-    amount(X + 10, Y + 16, value, color);
-    for (let i = 0; i < 12; i++) {
-      box(X + 14 + (i % 4) * 39, Y + 52 + Math.floor(i / 4) * 42, 32, 32, 8, ['#ffe58a', '#ffc9c9', '#bfe6ff', '#e0c2ff'][(i * 3) % 4], 2);
-      if (extra > i / 12) text('✓', X + 30 + (i % 4) * 39, Y + 69 + Math.floor(i / 4) * 42, 22, '#1fc23c', 'center', 4);
+    text(name, X + PW / 2, Y + 27, 11, '#fff', 'center', 3);
+  }
+  function skills() {
+    page('스킬');
+    amount(X + 6, Y + 22, '26.1k', '#2fd14a');
+    for (let i = 0; i < 18; i++) {
+      const x = X + 22 + (i % 5) * 33,
+        y = Y + 62 + Math.floor(i / 5) * 38;
+      box(x - 11, y - 11, 22, 22, 11, TILES[(i * 2) % 5], 1.8);
+      box(x - 13, y + 14, 26, 5.5, 2.5, '#27324a', 1.2);
+      box(x - 13, y + 14, 8 + ((i * 7) % 17), 5.5, 2.5, '#fff', 1.2);
     }
-    button('소환 x5', X + 40, Y + 262, 96, 36, BLUE);
+    box(X + 14, Y + 206, PW - 28, 19, 4, SLATE, 1.8);
+    summon('소환 x5', '160', Y + 238, '#2fd14a');
+    tabbed(0);
   }
-  function checklist(items, count) {
-    const x = X + PW - 84,
-      y = Y + 108;
-    box(x, y, 80, 112, 9, '#3d4c63f2', 2);
-    text(`재화 스캔 ${count}/${items.length}`, x + 40, y + 12, 10.5, '#fff', 'center', 2.4);
-    items.forEach((name, i) => text((i < count ? '✓ ' : '· ') + name, x + 8, y + 28 + i * 14, 10.5, i < count ? '#8df0a4' : '#fff', 'left'));
-    button('끝내기', x + 8, y + 84, 64, 23, BLUE, 0, 10.5);
+  function tiles(count, y0, w, checked = 0) {
+    for (let i = 0; i < count; i++) {
+      const x = X + 13 + (i % 5) * 31.5,
+        y = y0 + Math.floor(i / 5) * w;
+      box(x, y, 23, 23, 4, TILES[(i * 3) % 5], 1.8);
+      text('Lv.1', x + 11.5, y + 17, 6.5, '#fff', 'center', 1.8);
+      if (i < checked) text('✓', x + 11.5, y + 9, 13, '#1fc23c', 'center', 3);
+    }
   }
+  function pets() {
+    page('펫');
+    amount(X + 6, Y + 22, '207', '#f4f1e6');
+    tiles(15, Y + 48, 32);
+    box(X + 14, Y + 150, PW - 28, 19, 4, SLATE, 1.8);
+    summon('소환 x1', '100', Y + 177, '#f4f1e6');
+    g.fillStyle = '#5b6b8f';
+    g.fillRect(X, Y + 214, PW, 62);
+    for (let i = 0; i < 3; i++) box(X + 32 + i * 36, Y + 236, 26, 20, 7, '#7fc9d6', 1.8);
+    tabbed(1);
+  }
+  function tech() {
+    page('기술 트리');
+    amount(X + 6, Y + 22, '91.9k', RED);
+    amount(X + 6, Y + 39, '29', '#2fd14a');
+    ['대장간', '힘', '스킬, 펫 & 기술', '클랜'].forEach((name, i) => {
+      const x = X + 12 + (i % 2) * 81,
+        y = Y + 58 + Math.floor(i / 2) * 70;
+      box(x, y, 71, 60, 4, '#fff', 1.8);
+      box(x, y, 71, 12, 4, SLATE, 1.8);
+      text(name, x + 35.5, y + 6.5, 7, '#fff', 'center', 1.5);
+      box(x + 24, y + 19, 23, 23, 7, ['#c9d3e0', '#8fb7ff', '#9be0b0', GOLD][i], 1.8);
+      text(['69%', '37%', '25%', '0%'][i], x + 35.5, y + 51, 7.5);
+    });
+    tabbed(2);
+  }
+  /** A white window over the darkened page behind it. */
+  function popup(behind, y, h, shade = '#000a') {
+    behind();
+    g.fillStyle = shade;
+    g.fillRect(X, Y, PW, PH);
+    box(X + 7, y, PW - 14, h, 6, '#fff', 1.8);
+    box(X + PW / 2 - 11, y + h - 11, 22, 22, 11, RED, 1.8);
+    text('✕', X + PW / 2, y + h, 10, '#fff', 'center', 2);
+  }
+  function mounts() {
+    popup(home, Y + 72, 218);
+    text('탈것', X + PW / 2, Y + 86, 11, '#fff', 'center', 3);
+    amount(X + 68, Y + 95, '18.6k', '#f2a33c', 34);
+    box(X + 16, Y + 112, 22, 22, 4, '#e0c2ff', 1.8);
+    summon('소환 x1', '42', Y + 238, '#f2a33c');
+  }
+  function merge(progress) {
+    const count = Math.round(20 * progress);
+    popup(pets, Y + 44, 256, '#000c');
+    box(X + 13, Y + 50, PW - 26, 72, 5, '#dcdcdc', 1.8);
+    box(X + 19, Y + 56, 22, 22, 4, '#ffe58a', 1.8);
+    box(X + 19, Y + 85, PW - 38, 9, 3, '#27324a', 1.5);
+    box(X + 19, Y + 85, (PW - 38) * (0.35 + 0.5 * progress), 9, 3, '#1777d1', 1.5);
+    text(Math.round(123 * progress) + ' 선택됨', X + 20, Y + 109, 9, INK, 'left');
+    button('업그레이드', X + 116, Y + 100, 40, 18, BLUE, 0, 7);
+    tiles(20, Y + 136, 32, count);
+  }
+  function bonuses(group, scroll) {
+    popup(tech, Y + 68, 214);
+    text('총 보너스', X + PW / 2, Y + 82, 11, '#fff', 'center', 3);
+    const rows = group
+      ? ['패시브 피해 +8%', '펫 보너스 피해 +8%', '펫 보너스 체력 +8%', '기술 비용 -24%', '일반 알 속도 +50%', '희귀한 알 속도 +30%', '서사시 알 속도 +30%', '전설 알 속도 +30%', '스킬 소환 비용 -20%', '신화 알 속도 +30%', '추가 알 소환 기회 +30%', '물약 보너스 +22%']
+      : ['무기 보너스 +24%', '반지 보너스 +24%', '벨트 보너스 +24%', '탈것 피해 +16%', '탈것 체력 +14%', '무기 최대 레벨 +22', '장갑 최대 레벨 +18', '갑옷 최대 레벨 +14', '신발 최대 레벨 +14', '벨트 최대 레벨 +14', '탈것 소환 비용 -15%', '추가 탈것 소환 기회 +30%'];
+    g.save();
+    g.beginPath();
+    g.rect(X + 10, Y + 92, PW - 20, 168);
+    g.clip();
+    rows.forEach((row, i) => {
+      const wanted = /소환/.test(row),
+        y = Y + 106 + i * 19 - scroll * 74;
+      if (wanted && scroll > 0.95) box(X + 24, y - 8, PW - 48, 16, 5, '#fff3bf', 1.8, GOLD);
+      text(row, X + PW / 2, y, 9);
+    });
+    g.restore();
+  }
+  const SCAN = ['닉네임', '스킬', '펫', '기술 트리', '탈것 소환', '펫 합성', '탈것 합성', '추가 탈것', '추가 알', '스킬 소환'];
+  /** The app's own progress window. Over a bonus list it shrinks and waits at the top. */
+  function checklist(count, top) {
+    const x = X + PW - 62,
+      y = top ? Y + 4 : Y + 112,
+      from = top ? 7 : 0,
+      names = SCAN.slice(from);
+    box(x, y, 60, top ? 47 : 134, 6, '#3d4c63f2', 1.8);
+    text(`재화 스캔 ${count}/${SCAN.length}`, x + 30, y + 8.5, 7.8, '#fff', 'center', 1.8);
+    names.forEach((name, i) =>
+      text((i + from < count ? '✓ ' : '· ') + name, x + 6, y + 19.5 + i * 9.6, 7.6, i + from < count ? '#8df0a4' : '#fff', 'left'),
+    );
+    if (!top) button('끝내기', x + 6, y + 114, 48, 16, BLUE, 0, 8);
+  }
+  const mark = (x, y, w, h, p) => p > 0.3 && p < 0.85 && box(X + x, Y + y, w, h, 6, null, 3, GOLD);
+
   function table(rows, columns, options = {}) {
     app('재화표', 2, () => {
       const x = X + 8,
@@ -335,11 +535,10 @@
     { name: '불꽃', points: '159k', ticket: '12.5k', egg: '40' },
   ];
   const HEADS = [
-    { key: 'points', name: '점수', w: 34 },
+    { key: 'points', name: '합계', w: 34 },
     { key: 'ticket', name: '티켓', w: 34 },
     { key: 'egg', name: '껍질', w: 34 },
   ];
-  const SCAN = ['스킬', '펫', '탈것', '합성'];
 
   const topics = [
     {
@@ -362,33 +561,31 @@
             g.restore();
           });
         }],
-        ['초록색 ● 점수 전송 중이 보이면 끝입니다. 점수가 모두에게 전달됩니다.', (p) => {
-          phone(() => {
-            war(46353673 + p * 90000, 50165517 + p * 60000);
-            pill('점수 전송 중', GREEN);
-          });
-          for (const [x, i] of [[27, 0], [273, 1]]) {
-            for (let k = 0; k < 3; k++) {
-              const q = (p * 2.5 + k / 3) % 1;
-              g.globalAlpha = 1 - q;
-              g.beginPath();
-              g.arc(mix(i ? 246 : 54, i ? 262 : 38, q), 190, 3.5, 0, 7);
-              g.fillStyle = '#1fc23c';
-              g.fill();
-              g.globalAlpha = 1;
-            }
-            box(x - 13, 168, 26, 44, 6, INK, 0);
-            box(x - 10, 172, 20, 36, 3, '#dff3ff', 0);
-            box(x - 8, 182, 16, 6, 2, '#0d83ee', 0);
-            box(x - 1, 182, 9, 6, 2, '#d43c48', 0);
-          }
+        ['초록색 ● 점수 전송 중이 보이면 끝입니다. 여러 명이 보내도 점수는 서버 한 곳에 모입니다.', (p) => {
+          server(150, 66, p);
+          flow(p, 82, 172, 124, 112, '#0d83ee');
+          flow(p + 0.17, 218, 172, 176, 112, '#0d83ee');
+          small(78, 268, 0.5, sending(p));
+          small(222, 268, 0.5, sending(p));
         }],
       ],
     },
     {
       name: '점수 받기',
-      note: '창 크기와 투명도는 설정의 수신 창 모양에서 바꿉니다.',
+      note: '다른 사람이 점수를 보내고 있어야 받을 수 있습니다. 아무도 보내지 않으면 점수가 뜨지 않습니다. 창 크기와 투명도는 설정의 수신 창 모양에서 바꿉니다.',
       steps: [
+        ['다른 사람이 점수를 보내면 서버가 받아서 나눠 줍니다. 보내는 사람이 한 명은 있어야 합니다.', (p) => {
+          server(150, 66, p);
+          flow(p, 82, 164, 124, 112, '#0d83ee');
+          flow(p + 0.5, 176, 112, 218, 164, '#1fa04a');
+          small(78, 260, 0.5, sending(p));
+          small(222, 260, 0.5, () => {
+            hills(p * 30);
+            board(X + 14, Y + 60, 46353673 + p * 90000, 50165517 + p * 60000, '', 1.42);
+          });
+          text('보내는 사람', 78, 361, 12.5);
+          text('받는 사람', 222, 361, 12.5);
+        }],
         ['앱에서 점수 수신을 켭니다.', (p) => {
           const t = tap(p, 214, 190);
           phone(() => {
@@ -451,7 +648,7 @@
     },
     {
       name: '재화 스캔',
-      note: '점수 송신과 동시에 쓸 수 없습니다. 읽은 숫자는 앱에서 고칠 수 있습니다.',
+      note: '점수 송신과 동시에 쓸 수 없습니다. 읽은 숫자와 닉네임은 앱에서 고칠 수 있습니다.',
       steps: [
         ['재화 스캔에서 스캔 시작을 누르고 화면 공유를 허용합니다.', (p) => {
           const t = tap(p, 214, 124);
@@ -469,40 +666,71 @@
           });
           t.draw();
         }],
-        ['게임에서 스킬, 펫, 기술 트리, 탈것 화면을 한 번씩 엽니다. 읽으면 ✓가 붙습니다.', (p) => {
-          const i = Math.min(2, Math.floor(p * 3)),
-            q = p * 3 - i;
+        ['게임 메인 화면을 열면 닉네임을 자동으로 읽습니다.', (p) => {
           phone(() => {
-            gamePage(['스킬', '펫', '탈것'][i], ['26.1k', '207', '18.6k'][i], ['#2fd14a', '#f4f1e6', '#f2a33c'][i], 0);
-            if (q > 0.35 && q < 0.75) box(X + 5, Y + 12, 80, 28, 9, null, 3.5, GOLD);
-            checklist(SCAN, i + (q > 0.6 ? 1 : 0));
+            home();
+            mark(4, 12, 76, 25, p);
+            checklist(p > 0.6 ? 1 : 0);
           });
         }],
-        ['합성 화면에서는 합칠 것을 모두 선택합니다.', (p) => {
+        ['스킬, 펫, 기술 트리, 탈것 소환 화면을 한 번씩 엽니다. 읽으면 ✓가 붙습니다.', (p) => {
+          const i = Math.min(3, Math.floor(p * 4)),
+            q = p * 4 - i;
           phone(() => {
-            gamePage('합성', '123', '#ffc98a', part(p, 0.1, 0.65));
-            checklist(SCAN, p > 0.78 ? 4 : 3);
+            [skills, pets, tech, mounts][i]();
+            if (i === 3) mark(63, 91, 46, 17, q);
+            else mark(2, i === 2 ? 35 : 18, 48, 17, q);
+            if (i !== 2) mark(55, [235, 174, 0, 235][i], 66, 35, q);
+            checklist(1 + i + (q > 0.55 ? 1 : 0));
           });
-          if (p < 0.7) finger(X + 30 + (Math.floor(part(p, 0.1, 0.65) * 11.9) % 4) * 39, Y + 74 + Math.floor(part(p, 0.1, 0.65) * 2.99) * 42, 0.6);
         }],
-        ['끝내기를 누르면 예상 점수가 나옵니다.', (p) => {
-          phone(() =>
+        ['펫 합성과 탈것 합성 화면에서는 합칠 것을 모두 선택합니다.', (p) => {
+          const go = part(p, 0.1, 0.65),
+            i = Math.min(19, Math.floor(go * 20));
+          phone(() => {
+            merge(go);
+            mark(16, 101, 52, 16, part(p, 0.66, 1));
+            checklist(p > 0.8 ? 6 : 5);
+          });
+          if (p < 0.7) finger(X + 26 + (i % 5) * 31.5, Y + 152 + Math.floor(i / 5) * 32, 0.6);
+        }],
+        ['기술 트리에서 힘, 그리고 스킬, 펫 & 기술의 총 보너스를 아래로 내립니다. 진행 창은 저절로 위로 비켜납니다.', (p) => {
+          const i = p < 0.5 ? 0 : 1,
+            q = p * 2 - i,
+            go = part(q, 0.1, 0.6);
+          phone(() => {
+            bonuses(i, go);
+            checklist((i ? 8 : 7) + (q > 0.75 ? i + 1 : 0), true);
+          });
+          if (q < 0.65) finger(X + 52, mix(Y + 230, Y + 130, go), 0.7);
+        }],
+        ['끝내기를 누르면 읽은 숫자가 재화표에 자동으로 저장됩니다. 전에 올린 숫자는 새 숫자로 바뀝니다.', (p) => {
+          const t = tap(p, X + PW - 32, Y + 236, 0.02, 0.24);
+          phone(() => {
+            if (!t.done) {
+              home();
+              checklist(10);
+              return;
+            }
             app('재화 스캔', 1, () => {
-              box(X + 12, Y + 52, PW - 24, 208, 10, '#fff');
-              text('예상 전쟁 점수', X + PW / 2, Y + 71, 12, MUTED);
-              text(comma(600025 * part(p, 0.05, 0.5)), X + PW / 2, Y + 98, 27);
-              [
-                ['스킬 티켓', '26,100'],
-                ['태엽', '18,600'],
-                ['합칠 펫과 알', '123'],
-                ['녹색 물약', '29'],
-              ].forEach(([n, v], i) => {
-                text(n, X + 24, Y + 134 + i * 31, 12, INK, 'left');
-                box(X + 96, Y + 122 + i * 31, 56, 24, 6, '#f1f4f7', 1.5);
-                text(v, X + 148, Y + 134.5 + i * 31, 12, INK, 'right');
+              box(X + 10, Y + 46, PW - 20, 142, 10, '#fff');
+              text('예상 전쟁 점수 합계', X + PW / 2, Y + 62, 11, MUTED);
+              text(comma(600025 * part(p, 0.3, 0.6)), X + PW / 2, Y + 86, 25);
+              [101875, 344400, 255625, 344400, 153750].forEach((n, i) => {
+                text(i + 1 + '일차', X + 27 + i * 30.5, Y + 108, 8.5, MUTED);
+                text(Math.round(n / 1000) + 'k', X + 27 + i * 30.5, Y + 121, 10);
               });
-            }),
-          );
+              text('스킬 티켓', X + 22, Y + 145, 11, INK, 'left');
+              text('26,100', X + PW - 22, Y + 145, 11, INK, 'right');
+              text('태엽', X + 22, Y + 168, 11, INK, 'left');
+              text('18,600', X + PW - 22, Y + 168, 11, INK, 'right');
+              const pop = part(p, 0.55, 0.7);
+              if (pop) box(X + 10, Y + 204 + (1 - pop) * 14, PW - 20, 52, 10, '#1fc23c');
+              if (pop) text('NDD', X + PW / 2, Y + 220 + (1 - pop) * 14, 13, '#fff', 'center', 3);
+              if (pop) text('재화표에 저장했습니다', X + PW / 2, Y + 240 + (1 - pop) * 14, 13, '#fff', 'center', 3);
+            });
+          });
+          t.draw();
         }],
       ],
     },
@@ -510,21 +738,7 @@
       name: '재화표',
       note: '닉네임은 처음 등록한 기기에서만 고칠 수 있습니다. 휴대폰을 바꿨다면 간부에게 잠금 해제를 부탁하세요.',
       steps: [
-        ['재화 스캔에서 닉네임을 적고 재화표에 올리기를 누릅니다.', (p) => {
-          const t = tap(p, 214, 214, 0.35, 0.65),
-            name = 'NDD'.slice(0, Math.floor(part(p, 0.05, 0.3) * 3.4));
-          phone(() =>
-            app('재화 스캔', 1, () => {
-              box(X + 12, Y + 84, PW - 24, 146, 10, '#fff');
-              text('닉네임', X + 24, Y + 104, 12, MUTED, 'left');
-              box(X + 24, Y + 116, PW - 48, 30, 8, '#f1f4f7', 2);
-              text(name + (p < 0.33 && (p * 20) % 2 > 1 ? '|' : ''), X + 34, Y + 131.5, 15, INK, 'left');
-              button(t.done ? '올렸습니다!' : '재화표에 올리기', X + 24, Y + 164, PW - 48, 40, t.done ? '#7183a0' : BLUE, t.down);
-            }),
-          );
-          t.draw();
-        }],
-        ['재화표 탭에서 모두의 재화를 봅니다. 열 이름을 누르면 정렬됩니다.', (p) => {
+        ['재화표 탭에서 모두의 재화와 일차별 점수를 봅니다. 열 이름을 누르면 정렬됩니다.', (p) => {
           const t = tap(p, X + 83, Y + 100),
             m = part(p, 0.47, 0.72),
             to = [1, 2, 0, 3];

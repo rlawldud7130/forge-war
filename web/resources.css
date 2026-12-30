@@ -108,6 +108,23 @@ dialog {
   font-size: 26px;
   line-height: 1.15;
 }
+.days {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 4px;
+  padding: 8px 6px;
+  text-align: center;
+}
+.days span {
+  display: block;
+  color: var(--muted);
+  font-size: 13px;
+}
+.days strong {
+  font-weight: 400;
+  font-size: clamp(11px, 3.3vw, 18px);
+}
 .total.people {
   grid-template-columns: 1fr;
   text-align: center;

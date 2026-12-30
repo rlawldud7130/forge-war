@@ -16,6 +16,8 @@ import kotlin.math.roundToInt
 
 /** Position is relative to the usable display. Only a completed drag is persisted. */
 object OverlayOptions {
+    /** Set as a window's tag to keep it at the top edge until the tag is removed. */
+    const val TOP = "top"
     private fun prefs(c: Context) = c.getSharedPreferences("overlay", Context.MODE_PRIVATE)
     private fun Context.dp(n: Int) = (resources.displayMetrics.density * n).roundToInt()
     @Suppress("ClickableViewAccessibility")
@@ -60,6 +62,7 @@ object OverlayOptions {
             val bounds = limits()
             val x = (bounds.first * p.getFloat(xKey,when(key) { "status" -> 0f; "score", "scan" -> 1f; else -> .5f })).roundToInt()
             val y = when {
+                window.tag == TOP -> 0
                 p.contains(yKey) -> (bounds.second * p.getFloat(yKey,0f)).roundToInt()
                 // Above the score digits, which must stay readable for the capture.
                 key == "command" -> (bounds.second * .96f).roundToInt()
