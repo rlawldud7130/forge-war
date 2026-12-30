@@ -10,21 +10,32 @@ import android.view.*
 import android.widget.*
 import okhttp3.*
 import org.json.JSONObject
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 class MainActivity : Activity() {
+    companion object {
+        const val WAR=0
+        const val SCAN=1
+        const val TABLE=2
+        const val SETTINGS=3
+    }
     private val prefs by lazy { getSharedPreferences("forge", MODE_PRIVATE) }
     private var trend:PresenceTrend.Panel?=null
-    private lateinit var root: LinearLayout
+    private val pages=arrayOfNulls<View>(4)
+    private val tabs=ArrayList<LinearLayout>()
+    private lateinit var holder:FrameLayout
+    private var tab=WAR
+    private var scanPage:ScanPage?=null
+    private var table:TableView?=null
     private lateinit var status: TextView
-    private lateinit var txButton: Button
-    private lateinit var rxButton: Button
+    private lateinit var txButton: GameButton
+    private lateinit var rxButton: GameButton
     private var tx = false
     private var rx = false
     private var board = false
-    private lateinit var boardButton: Button
-    private lateinit var updateButton: Button
-    private lateinit var gameButton: Button
+    private lateinit var boardButton: GameButton
+    private lateinit var updateButton: GameButton
     private val notificationRequest = 501
     private val installResult = object : BroadcastReceiver() {
         override fun onReceive(c: Context, intent: Intent) = AppUpdate.result(this@MainActivity, intent)
@@ -35,12 +46,15 @@ class MainActivity : Activity() {
     private var nextCheck=0L
     private var idleCounts=""
     private val projectionRequest = 500
+    private val scanRequest = 502
     private val ui = Handler(Looper.getMainLooper())
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.statusBarColor = 0xff111827.toInt()
-        window.navigationBarColor = 0xff111827.toInt()
+        @Suppress("DEPRECATION")
+        window.statusBarColor = Ui.SLATE
+        @Suppress("DEPRECATION")
+        window.navigationBarColor = Ui.SLATE
         // Never reuse a session from the older local-only test server on the guild service.
         val oldBase = prefs.getString("server", null)
         if (BuildConfig.DEFAULT_SERVER.startsWith("https://") &&
@@ -51,52 +65,123 @@ class MainActivity : Activity() {
         val results = IntentFilter(AppUpdate.STATUS)
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(installResult, results, RECEIVER_NOT_EXPORTED)
         else @Suppress("UnspecifiedRegisterReceiverFlag") registerReceiver(installResult, results)
-        showDashboard()
+        build()
+        select(intent.getIntExtra("tab",savedInstanceState?.getInt("tab") ?: WAR))
     }
 
-    private fun layout(title: String): LinearLayout {
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(24, 30, 24, 20)
-            setBackgroundColor(0xff101827.toInt())
-        }
-        setContentView(ScrollView(this).apply {
-            setBackgroundColor(0xff101827.toInt())
-            isFillViewport=true
-            if(Build.VERSION.SDK_INT>=30) setOnApplyWindowInsetsListener { view,insets ->
-                val bars=insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
-                view.setPadding(bars.left,bars.top,bars.right,bars.bottom)
-                insets
+    override fun onNewIntent(intent:Intent) {
+        super.onNewIntent(intent)
+        if(intent.hasExtra("tab")) select(intent.getIntExtra("tab",WAR))
+    }
+
+    override fun onSaveInstanceState(outState:Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putInt("tab",tab)
+    }
+
+    private fun dp(n:Float)=Ui.dp(this,n)
+
+    /** Four pages above a bar with four tabs. Pages stay alive while another one is shown. */
+    private fun build() {
+        holder=FrameLayout(this).apply { setBackgroundColor(Ui.TEAL) }
+        val bar=LinearLayout(this).apply { setPadding(dp(6f),dp(6f),dp(6f),dp(6f)) }
+        listOf("점수" to R.drawable.g_swords,"재화 스캔" to R.drawable.g_scan,"재화표" to R.drawable.g_table,"설정" to R.drawable.g_gear).forEachIndexed { i,(label,icon) ->
+            val item=LinearLayout(this).apply {
+                orientation=LinearLayout.VERTICAL
+                gravity=Gravity.CENTER
+                isClickable=true
+                isFocusable=true
+                contentDescription=label
+                setPadding(0,dp(5f),0,dp(7f))
+                addView(Ui.icon(this@MainActivity,icon,30f))
+                addView(OutlineText(this@MainActivity).apply {
+                    text=label
+                    textSize=12f
+                    outline=2.5f
+                    gravity=Gravity.CENTER
+                    setPadding(dp(3f),dp(2f),dp(3f),dp(1f))
+                    importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                })
+                setOnClickListener { select(i) }
             }
-            addView(box)
-        })
-        box.addView(TextView(this).apply {
-            text = title
-            textSize = 25f
-            setTextColor(-1)
-            setPadding(0,0,0,24)
-        })
-        return box
-    }
-
-    private fun input(hint: String, secret: Boolean = false): EditText = EditText(this).apply {
-        this.hint = hint
-        setHintTextColor(0xff9ca3af.toInt())
-        setTextColor(-1)
-        setSingleLine(true)
-        inputType=android.text.InputType.TYPE_CLASS_TEXT
-        if(secret) {
-            inputType=android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
-            transformationMethod=android.text.method.PasswordTransformationMethod.getInstance()
-            importantForAutofill=View.IMPORTANT_FOR_AUTOFILL_NO
-            isSaveEnabled=false
+            tabs.add(item)
+            bar.addView(item,LinearLayout.LayoutParams(0,LinearLayout.LayoutParams.WRAP_CONTENT,1f).apply { setMargins(dp(3f),0,dp(3f),0) })
         }
-        backgroundTintList = android.content.res.ColorStateList.valueOf(0xff60a5fa.toInt())
+        val frame=LinearLayout(this).apply {
+            orientation=LinearLayout.VERTICAL
+            setBackgroundColor(Ui.SLATE)
+            addView(holder,LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,0,1f))
+            addView(View(context).apply { setBackgroundColor(Ui.INK) },LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,dp(3f)))
+            addView(bar)
+        }
+        setContentView(frame)
+        if(Build.VERSION.SDK_INT>=30) frame.setOnApplyWindowInsetsListener { view,insets ->
+            val bars=insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout() or WindowInsets.Type.ime())
+            view.setPadding(bars.left,bars.top,bars.right,bars.bottom)
+            WindowInsets.CONSUMED
+        }
+        ui.removeCallbacksAndMessages(null)
+        ui.post(object:Runnable { override fun run() {
+            if(isFinishing || isDestroyed) return
+            refreshStatus()
+            scanPage?.refresh()
+            ui.postDelayed(this,500)
+        } })
     }
 
-    private fun button(label: String, onClick: () -> Unit) = Button(this).apply {
-        text = label
-        setOnClickListener { onClick() }
+    private fun select(index:Int) {
+        tab=index.coerceIn(WAR,SETTINGS)
+        val page=pages[tab] ?: when(tab) {
+            WAR -> warPage()
+            SCAN -> ScanPage(this) { startScan() }.also { scanPage=it }.let { scroll("재화 스캔",it) }
+            TABLE -> TableView(this,::officerLogin).also { table=it }
+            else -> settingsPage()
+        }.also {
+            pages[tab]=it
+            holder.addView(it,FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT,FrameLayout.LayoutParams.MATCH_PARENT))
+        }
+        pages.forEach { it?.visibility=if(it===page) View.VISIBLE else View.GONE }
+        tabs.forEachIndexed { i,item ->
+            item.isSelected=i==tab
+            item.background=if(i==tab) Ui.panel(this,Ui.BLUE,12f,3f) else null
+        }
+        if(tab==TABLE) table?.reload()
+        if(tab!=SCAN) getSystemService(android.view.inputmethod.InputMethodManager::class.java).hideSoftInputFromWindow(holder.windowToken,0)
+    }
+
+    /** Officer rights and the server change what these pages show. */
+    private fun rebuild() {
+        for(i in listOf(WAR,SETTINGS)) {
+            pages[i]?.let { holder.removeView(it) }
+            pages[i]=null
+        }
+        // The hidden page owns views that the status loop updates.
+        if(tab!=WAR) {
+            val now=tab
+            select(WAR)
+            select(now)
+        } else select(WAR)
+        table?.reload()
+    }
+
+    private fun scroll(title:String,content:View):View {
+        val head=OutlineText(this).apply {
+            text=title
+            textSize=22f
+            outline=4f
+            setBackgroundColor(Ui.SLATE)
+            setPadding(dp(18f),dp(10f),dp(18f),dp(12f))
+        }
+        return LinearLayout(this).apply {
+            orientation=LinearLayout.VERTICAL
+            addView(head,Ui.row())
+            addView(View(context).apply { setBackgroundColor(Ui.INK) },LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,dp(3f)))
+            addView(ScrollView(context).apply {
+                isFillViewport=true
+                content.setPadding(dp(14f),dp(14f),dp(14f),dp(20f))
+                addView(content)
+            },LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,0,1f))
+        }
     }
 
     private fun validServer(base:String):Boolean {
@@ -106,26 +191,25 @@ class MainActivity : Activity() {
     }
 
     private fun serverSettings() {
-        val address=input("https://서버주소").apply {
-            setTextColor(0xff132035.toInt())
+        val address=Ui.input(this,"https://서버주소").apply {
             setText(GuildSession.base(this@MainActivity))
         }
         val home=CheckBox(this).apply {
             text="NAS가 있는 집 Wi-Fi에서 우선 연결"
+            typeface=Ui.font(context)
+            setTextColor(Ui.INK)
             isChecked=prefs.getBoolean(GuildConnection.homeKey,false)
         }
         val form=LinearLayout(this).apply {
             orientation=LinearLayout.VERTICAL
-            setPadding(36,12,36,12)
             addView(address)
             addView(home)
         }
-        AlertDialog.Builder(this).setTitle("서버 연결 설정").setView(form)
-            .setNegativeButton("취소",null).setPositiveButton("저장") { _,_ ->
+        Ui.dialog(this,"서버 연결 설정",content=form,choices=arrayOf(Ui.Choice("저장") {
                 val base=address.text.toString().trim().trimEnd('/')
                 if(!validServer(base)) {
                     toast("서버의 HTTPS 주소를 확인해 주세요.")
-                    return@setPositiveButton
+                    return@Choice
                 }
                 val moved=base!=GuildSession.base(this)
                 prefs.edit().putString("server",base).putBoolean(GuildConnection.homeKey,home.isChecked).apply()
@@ -136,8 +220,8 @@ class MainActivity : Activity() {
                 }
                 renewService()
                 nextCheck=0L
-                showDashboard()
-            }.show()
+                rebuild()
+            },Ui.Choice("취소",Ui.SLATE_LIGHT)))
     }
 
     private fun toast(text:String) = Toast.makeText(this,text,Toast.LENGTH_LONG).show()
@@ -146,17 +230,18 @@ class MainActivity : Activity() {
         if(BridgeService.tx || BridgeService.rx || BridgeService.board) startForegroundService(Intent(this,BridgeService::class.java).setAction(BridgeService.RENEW))
     }
 
-    private fun askOfficerCode() {
-        val code=input("간부 코드",true).apply { setTextColor(0xff132035.toInt()) }
-        val form=LinearLayout(this).apply {
-            setPadding(36,12,36,12)
-            addView(code,LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,LinearLayout.LayoutParams.WRAP_CONTENT))
+    private fun officerLogin() {
+        val code=Ui.input(this,"간부 코드").apply {
+            inputType=android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+            transformationMethod=android.text.method.PasswordTransformationMethod.getInstance()
+            typeface=Ui.font(context)
+            importantForAutofill=View.IMPORTANT_FOR_AUTOFILL_NO
+            isSaveEnabled=false
         }
-        AlertDialog.Builder(this).setTitle("간부 코드 입력").setView(form).setNegativeButton("취소",null)
-            .setPositiveButton("확인") { _,_ ->
-                val value=code.text.toString().trim()
-                if(value.isNotEmpty()) session("간부로 전환했습니다.") { GuildSession.officer(this,value) }
-            }.show()
+        Ui.dialog(this,"간부 로그인","지시 버튼과 재화표 열 삭제를 쓸 수 있습니다.",code,Ui.Choice("로그인") {
+            val value=code.text.toString().trim()
+            if(value.isNotEmpty()) session("간부로 로그인했습니다.") { GuildSession.officer(this,value) }
+        },Ui.Choice("취소",Ui.SLATE_LIGHT))
     }
 
     private fun session(done:String,work:() -> Unit) {
@@ -170,114 +255,97 @@ class MainActivity : Activity() {
                     else -> error.message ?: "요청에 실패했습니다."
                 })
                 renewService()
-                showDashboard()
+                rebuild()
             }
         }.start()
     }
 
-    private fun showDashboard() {
-        tx=BridgeService.tx
-        rx=BridgeService.rx
-        board=BridgeService.board
-        root=layout("전쟁 점수")
-        updateButton=button("") { update() }.apply {
-            visibility=View.GONE
-            setTextColor(-1)
-            setBackgroundColor(0xff1273cc.toInt())
-        }
-        root.addView(updateButton)
-        status=TextView(this).apply {
-            text="서버 연결을 준비하고 있습니다"
-            textSize=16f
-            setTextColor(0xfffbbf24.toInt())
-            setPadding(0,0,0,16)
-        }
-        root.addView(status)
-
-        txButton=button("점수 송신 시작") { toggleTx() }
-        rxButton=button("점수 수신 시작") {
+    private fun warPage():View {
+        val gap=dp(10f)
+        val box=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
+        updateButton=Ui.button(this,"",Ui.GOLD) { update() }.apply { visibility=View.GONE }
+        box.addView(updateButton,Ui.row().apply { bottomMargin=gap })
+        val card=Ui.card(this)
+        card.addView(Ui.text(this,"연결 상태",13f,Ui.MUTED))
+        status=Ui.text(this,"서버 연결을 준비하고 있습니다",19f)
+        card.addView(status,Ui.row(top=dp(2f)))
+        trend=PresenceTrend.Panel(this).also { card.addView(it) }
+        box.addView(card,Ui.row())
+        txButton=Ui.button(this,"점수 송신 시작") { toggleTx() }
+        rxButton=Ui.button(this,"점수 수신 시작") {
             if(!rx && !Settings.canDrawOverlays(this)) {
                 askOverlay()
-                Toast.makeText(this,"수신 오버레이를 위해 권한을 허용해 주세요.",Toast.LENGTH_LONG).show()
+                toast("수신 창을 띄우려면 권한을 허용해 주세요.")
             } else {
                 rx=!rx
                 updateService()
                 refreshButtons()
-                if(rx) offerGameLink()
             }
         }
-        boardButton=button("잠금화면 점수판 켜기") { toggleBoard() }
-        root.addView(txButton)
-        root.addView(rxButton)
-        gameButton=button("포지 바로가기 켜기") { setUpGameLink() }
-        root.addView(gameButton)
-        refreshGameLink()
-        root.addView(boardButton)
-        if(Build.VERSION.SDK_INT>=36 && !getSystemService(NotificationManager::class.java).canPostPromotedNotifications()) {
-            root.addView(button("실시간 알림(Now Bar) 허용") {
+        boardButton=Ui.button(this,"잠금화면 점수판 켜기") { toggleBoard() }
+        for(one in listOf(txButton,rxButton,boardButton)) box.addView(one,Ui.row(top=gap))
+        val help=Ui.card(this)
+        help.addView(Ui.text(this,"점수 송신을 켜고 게임의 전쟁 화면을 열면 자동으로 전송됩니다. 적 길드 명단을 열고 끝까지 스크롤하면 온라인 인원을 셉니다. 송신 중에 화면을 잠그면 송신이 멈춥니다.",14f,Ui.MUTED).apply { setLineSpacing(0f,1.2f) })
+        box.addView(help,Ui.row(top=dp(16f)))
+        tx=BridgeService.tx
+        rx=BridgeService.rx
+        board=BridgeService.board
+        refreshButtons()
+        return scroll("전쟁 점수",box)
+    }
+
+    private fun settingsPage():View {
+        val gap=dp(10f)
+        val box=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
+        fun section(title:String,vararg views:View) {
+            val card=Ui.card(this)
+            card.addView(Ui.text(this,title,17f))
+            for(one in views) card.addView(one,Ui.row(top=gap))
+            box.addView(card,Ui.row(top=if(box.childCount==0) 0 else dp(12f)))
+        }
+        val officer=GuildSession.commands(prefs.getString("role",null))
+        section("간부",Ui.button(this,if(officer) "간부 로그아웃" else "간부 로그인",if(officer) Ui.RED else Ui.BLUE) {
+            if(officer) session("간부에서 로그아웃했습니다.") { GuildSession.leaveOfficer(this) } else officerLogin()
+        })
+        section("화면 위 창",Ui.button(this,"다른 앱 위에 표시 권한") { askOverlay() },OverlayOptions.controls(this) { updateService() })
+        if(Build.VERSION.SDK_INT>=36 && !getSystemService(NotificationManager::class.java).canPostPromotedNotifications())
+            section("잠금화면 점수판",Ui.button(this,"실시간 알림(Now Bar) 허용") {
                 runCatching {
                     startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,packageName))
                 }.onFailure { toast("이 휴대폰에서는 설정 → 알림에서 실시간 알림을 켜 주세요.") }
             })
-        }
-        trend=PresenceTrend.Panel(this).also { root.addView(it) }
-        root.addView(button("수신 오버레이 권한 설정") { askOverlay() })
-        root.addView(OverlayOptions.controls(this) { updateService() })
-        val officer=GuildSession.commands(prefs.getString("role",null))
-        root.addView(button(if(officer) "간부 모드 해제" else "간부 코드 입력") {
-            if(officer) session("간부 모드를 해제했습니다.") { GuildSession.leaveOfficer(this) } else askOfficerCode()
-        })
-        root.addView(button("서버 연결 설정") { serverSettings() })
-        root.addView(TextView(this).apply {
-            text="점수 송신을 켜고 게임의 전쟁 화면을 열면 자동으로 전송됩니다. 적 길드 명단을 열고 끝까지 스크롤하면 온라인 인원을 셉니다. 송신 중에 화면을 잠그면 송신이 멈춥니다.\n\n버전 ${BuildConfig.VERSION_NAME}"
-            textSize=13f
-            setTextColor(0xff9ca3af.toInt())
-            setPadding(8,20,8,8)
-        })
-        refreshButtons()
-        ui.removeCallbacksAndMessages(null)
-        ui.post(object:Runnable { override fun run() {
-            if(isFinishing || isDestroyed) return
-            refreshStatus()
-            ui.postDelayed(this,500)
-        } })
-    }
-
-    private fun refreshGameLink() {
-        gameButton.visibility=if(GameLink.allowed(this) && GameLink.find(this)!=null) View.GONE else View.VISIBLE
+        section("서버",Ui.button(this,"서버 연결 설정",Ui.SLATE_LIGHT) { serverSettings() })
+        box.addView(Ui.text(this,"버전 ${BuildConfig.VERSION_NAME}",13f,0xff06282c.toInt()).apply { gravity=Gravity.CENTER },Ui.row(top=dp(16f)))
+        return scroll("설정",box)
     }
 
     override fun onResume() {
         super.onResume()
-        refreshGameLink()
+        table?.onResume()
     }
 
-    /** Asked once. The button on the main screen stays until the shortcut works. */
-    private fun offerGameLink() {
-        if(prefs.getBoolean("gameLinkAsked",false) || gameButton.visibility!=View.VISIBLE) return
-        prefs.edit().putBoolean("gameLinkAsked",true).apply()
-        setUpGameLink()
+    override fun onPause() {
+        table?.onPause()
+        super.onPause()
     }
 
-    private fun setUpGameLink() {
-        if(GameLink.find(this)==null) {
-            val apps=GameLink.launchers(this).map { it.loadLabel(packageManager).toString() to it.activityInfo.packageName }.sortedBy { it.first }
-            AlertDialog.Builder(this).setTitle("포지마스터를 골라 주세요")
-                .setItems(apps.map { it.first }.toTypedArray()) { _,i ->
-                    GameLink.choose(this,apps[i].second)
-                    refreshGameLink()
-                    if(!GameLink.allowed(this)) askUsage()
-                }.setNegativeButton("취소",null).show()
-        } else if(!GameLink.allowed(this)) askUsage()
-    }
-
-    private fun askUsage() {
-        AlertDialog.Builder(this).setTitle("포지 바로가기")
-            .setMessage("포지마스터가 꺼져 있을 때 수신 창에 아이콘을 띄우려면, 다음 화면에서 Forge War의 사용 정보 접근을 켜 주세요. 포지마스터가 화면에 있는지만 확인하며 기록하거나 보내지 않습니다.")
-            .setNegativeButton("나중에",null).setPositiveButton("설정 열기") { _,_ ->
-                runCatching { startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS,Uri.parse("package:$packageName"))) }
-                    .onFailure { startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }
-            }.show()
+    private fun startScan() {
+        if(ScanService.running) {
+            startService(Intent(this,ScanService::class.java).setAction(ScanService.STOP))
+            return
+        }
+        // Android gives an app one screen capture at a time.
+        if(tx) {
+            toast("점수 송신을 끈 뒤 스캔해 주세요.")
+            return
+        }
+        if(!Settings.canDrawOverlays(this)) {
+            askOverlay()
+            toast("스캔 진행 창을 띄우려면 권한을 허용해 주세요.")
+            return
+        }
+        @Suppress("DEPRECATION")
+        startActivityForResult((getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager).createScreenCaptureIntent(),scanRequest)
     }
 
     private fun toggleBoard() {
@@ -325,9 +393,8 @@ class MainActivity : Activity() {
                     return
                 }
                 if(!tx && !rx && !board) AppUpdate.install(this)
-                else AlertDialog.Builder(this).setTitle("지금 업데이트할까요?")
-                    .setMessage("업데이트하는 동안 앱이 꺼지고 송신과 수신이 멈춥니다. 전쟁 중이면 끝난 뒤에 하세요.")
-                    .setNegativeButton("나중에",null).setPositiveButton("업데이트") { _,_ -> AppUpdate.install(this) }.show()
+                else Ui.dialog(this,"지금 업데이트할까요?","업데이트하는 동안 앱이 꺼지고 송신과 수신이 멈춥니다. 전쟁 중이면 끝난 뒤에 하세요.",
+                    choices=arrayOf(Ui.Choice("업데이트") { AppUpdate.install(this) },Ui.Choice("나중에",Ui.SLATE_LIGHT)))
             }
             AppUpdate.State.INSTALLING -> AppUpdate.again()
             else -> {}
@@ -361,6 +428,10 @@ class MainActivity : Activity() {
             Toast.makeText(this,"상태와 명령 오버레이를 위해 권한을 허용해 주세요.",Toast.LENGTH_LONG).show()
             return
         }
+        if(ScanService.running) {
+            toast("재화 스캔을 끝낸 뒤 송신해 주세요.")
+            return
+        }
         val mgr=getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
         startActivityForResult(mgr.createScreenCaptureIntent(),projectionRequest)
     }
@@ -381,6 +452,10 @@ class MainActivity : Activity() {
             startForegroundService(i)
             refreshButtons()
         }
+        if(requestCode==scanRequest && resultCode==RESULT_OK && data!=null) {
+            startForegroundService(Intent(this,ScanService::class.java).putExtra("projectionCode",resultCode).putExtra("projectionData",data))
+            toast("게임을 열고 화면을 하나씩 열어 주세요.")
+        }
     }
 
     private fun updateService() {
@@ -394,6 +469,9 @@ class MainActivity : Activity() {
             txButton.text=if(tx) "점수 송신 중지" else "점수 송신 시작"
             rxButton.text=if(rx) "점수 수신 중지" else "점수 수신 시작"
             boardButton.text=if(board) "잠금화면 점수판 끄기" else "잠금화면 점수판 켜기"
+            txButton.paint(if(tx) Ui.RED else Ui.BLUE)
+            rxButton.paint(if(rx) Ui.RED else Ui.BLUE)
+            boardButton.paint(if(board) Ui.RED else Ui.SLATE_LIGHT)
         }
     }
     // Keep an open dashboard visible to the team even before an overlay is started.
@@ -429,6 +507,7 @@ class MainActivity : Activity() {
     }
 
     private fun refreshStatus() {
+        if(!::status.isInitialized) return
         refreshUpdate()
         if(tx!=BridgeService.tx || rx!=BridgeService.rx || board!=BridgeService.board) {
             tx=BridgeService.tx
@@ -456,13 +535,14 @@ class MainActivity : Activity() {
             !connected -> s
             else -> "$s\n송신자 ${prefs.getInt("active",0)} · ${prefs.getLong("delay",0)} ms"
         }
-        status.setTextColor(if(idle) 0xffb4c6db.toInt() else if(healthy || (connected && !tx)) 0xff4ade80.toInt() else if(connected) 0xfffbbf24.toInt() else 0xfff87171.toInt())
+        status.setTextColor(if(idle) Ui.MUTED else if(healthy || (connected && !tx)) Ui.GREEN else if(connected) 0xff8a5a00.toInt() else Ui.DANGER)
     }
 
     override fun onDestroy() {
         idleCheck?.cancel()
         idleCheck=null
         unregisterReceiver(installResult)
+        table?.destroy()
         ui.removeCallbacksAndMessages(null)
         super.onDestroy()
     }

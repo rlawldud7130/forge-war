@@ -33,6 +33,7 @@ from .models import (
     now,
 )
 from .relay import Peer, Relay
+from .resources import Bonus, Column, Entry, Owner, RowAction, Table, Values
 from .store import Store, digest
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -64,6 +65,7 @@ def create_app(settings=None):
     cfg = settings or Settings.env()
     db = Store(cfg)
     relay = Relay(db)
+    table = Table(db)
     limiter = Limit()
     started = time.monotonic()
     system = dict(cpu=0, ram=0, netIn=0, netOut=0, uptime=0)
@@ -126,6 +128,7 @@ def create_app(settings=None):
     @asynccontextmanager
     async def lifespan(app):
         await db.start()
+        await table.start()
         await relay.restore()
         task = asyncio.create_task(watch())
         alive.add(task)
@@ -163,7 +166,9 @@ def create_app(settings=None):
             response.headers["X-Frame-Options"] = "DENY"
         response.headers.update(
             {
-                "Cache-Control": "no-store",
+                "Cache-Control": "public, max-age=604800"
+                if request.url.path.endswith(".woff2") and response.status_code == 200
+                else "no-store",
                 "X-Content-Type-Options": "nosniff",
                 "Referrer-Policy": "no-referrer",
                 "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' "
@@ -285,6 +290,48 @@ def create_app(settings=None):
         asyncio.get_running_loop().call_later(0.7, os.kill, os.getpid(), signal.SIGTERM)
         return {"ok": True}
 
+    async def officer_only(user=Depends(authorized)):
+        if user["role"] not in ("officer", "admin"):
+            raise HTTPException(403, "간부로 로그인해야 합니다")
+        return user
+
+    async def writer(request: Request, user=Depends(authorized)):
+        if not limiter.allow(("resource", digest(request.headers["authorization"][7:])), 60):
+            raise HTTPException(429, "저장이 너무 잦습니다. 잠시 후 다시 시도하세요")
+        return user
+
+    @app.get("/api/resources")
+    async def resources(user=Depends(authorized)):
+        return await table.view(user["role"] != "member")
+
+    @app.post("/api/resources")
+    async def save_resources(data: Entry, user=Depends(writer)):
+        await table.save(data, user["role"] != "member")
+        return {"ok": True}
+
+    @app.post("/api/resources/mine")
+    async def my_resources(data: Owner, user=Depends(writer)):
+        return await table.mine(data.name, data.key)
+
+    @app.post("/api/resources/estimate")
+    async def expected_points(data: Values, user=Depends(authorized)):
+        return await table.estimate(data)
+
+    @app.post("/api/resources/column")
+    async def resource_column(data: Column, user=Depends(officer_only)):
+        await table.column(data)
+        return {"ok": True}
+
+    @app.post("/api/resources/row")
+    async def resource_row(data: RowAction, user=Depends(officer_only)):
+        await table.row(data)
+        return {"ok": True}
+
+    @app.post("/api/resources/bonus")
+    async def resource_bonus(data: Bonus, user=Depends(officer_only)):
+        await table.bonus(data)
+        return {"ok": True}
+
     @app.websocket("/ws")
     async def stream(ws: WebSocket):
         if ws.headers.get("origin", cfg.origin) != cfg.origin or not limiter.allow(
@@ -401,6 +448,10 @@ def create_app(settings=None):
     @app.get("/")
     async def board():
         return FileResponse(ROOT / "web/index.html")
+
+    @app.get("/resources")
+    async def resource_page():
+        return FileResponse(ROOT / "web/resources.html")
 
     @app.get("/admin")
     async def admin_page():

@@ -1,0 +1,84 @@
+from fastapi.testclient import TestClient
+
+from server.main import create_app
+from server.resources import estimate
+from tests.test_relay import params
+
+SCAN = dict(skillTicket=26100, skillCost=160, skillCount=5, mountKey=18600, mountCost=42)
+SCAN |= dict(mountCount=1, mountExtra=30, petMerge=123, mountMerge=0, eggShell=7, greenPotion=29)
+KEY = "device-key-that-is-long"
+
+
+def token(client, code=None):
+    path, body = ("/api/login", dict(code=code)) if code else ("/api/guest", {})
+    return dict(Authorization="Bearer " + client.post(path, json=body).json()["token"])
+
+
+def test_expected_points():
+    result = estimate(SCAN)
+    assert result["parts"]["skill"] == dict(count=815, points=101_875)
+    assert result["parts"]["mount"] == dict(count=574, points=344_400)
+    assert result["parts"]["petMerge"]["points"] == 153_750
+    assert result["points"] == 600_025
+    assert estimate(SCAN, dict(skill=80, mount=80, petMerge=80, mountMerge=80))["points"] == 1_080_045
+    assert estimate({}) == dict(parts={}, points=0)
+    # The normal price is used until the button has been scanned.
+    assert estimate(dict(skillTicket=400))["parts"]["skill"]["count"] == 10
+
+
+def test_table_ownership_and_officer_rights(tmp_path):
+    with TestClient(create_app(params(tmp_path))) as c:
+        guest, other = token(c), token(c)
+        admin = token(c, "test-password-long")
+        code = c.post("/api/admin/officer", json=dict(label="간부"), headers=admin).json()["code"]
+        officer = token(c, code)
+
+        def post(path, who, **body):
+            return c.post("/api/resources" + path, json=body, headers=who)
+
+        assert c.get("/api/resources").status_code == 401
+        assert post("", guest, name=" NDD ", key=KEY, values=SCAN).status_code == 200
+        view = c.get("/api/resources", headers=other).json()
+        assert view["rows"][0]["name"] == "NDD" and "values" not in view["rows"][0]
+        assert view["rows"][0]["cells"]["points"]["value"] == 600_025
+        assert "deletedRows" not in view and not view["officer"]
+        # Another device cannot change the row. The owner updates one value and keeps the rest.
+        thief = "another-device-key-long"
+        assert post("", other, name="NDD", key=thief, values=dict(petMerge=1)).status_code == 403
+        assert not post("/mine", other, name="NDD", key=thief).json()["found"]
+        assert post("", guest, name="NDD", key=KEY, values=dict(petMerge=1)).status_code == 200
+        mine = post("/mine", guest, name="NDD", key=KEY).json()["values"]
+        assert mine["petMerge"] == 1 and mine["skillTicket"] == 26100
+        # Bad input
+        assert post("", guest, name="", key=KEY, values=SCAN).status_code == 422
+        assert post("", guest, name="A", key=KEY, values=dict(petMerge=-1)).status_code == 422
+        assert post("", guest, name="A", key=KEY, values={}).status_code == 422
+        # Only officers delete columns or rows, and both can be brought back.
+        change = dict(key="eggShell", deleted=True)
+        assert post("/column", guest, **change).status_code == 403
+        assert post("/row", guest, name="NDD", action="delete").status_code == 403
+        assert post("/bonus", guest, skill=1, mount=1, petMerge=1, mountMerge=1).status_code == 403
+        assert post("/column", officer, **change).status_code == 200
+        view = c.get("/api/resources", headers=guest).json()
+        assert "eggShell" not in [x["key"] for x in view["columns"]]
+        assert "eggShell" not in view["rows"][0]["cells"]
+        view = c.get("/api/resources", headers=officer).json()
+        assert view["deletedColumns"] == [dict(key="eggShell", label="알껍질")]
+        assert post("/column", officer, key="eggShell", deleted=False).status_code == 200
+        view = c.get("/api/resources", headers=guest).json()
+        assert view["rows"][0]["cells"]["eggShell"]["value"] == 7
+        assert post("/column", officer, key="name", deleted=True).status_code == 422
+        assert post("/row", officer, name="NDD", action="delete").status_code == 200
+        assert c.get("/api/resources", headers=guest).json()["rows"] == []
+        assert c.get("/api/resources", headers=officer).json()["deletedRows"] == ["NDD"]
+        assert post("/row", officer, name="NDD", action="restore").status_code == 200
+        assert post("/row", officer, name="nobody", action="delete").status_code == 404
+        # An officer corrects a row without taking it over. Unlocking lets a new phone register.
+        assert post("", officer, name="NDD", key=thief, values=dict(petMerge=9)).status_code == 200
+        assert post("/mine", guest, name="NDD", key=KEY).json()["values"]["petMerge"] == 9
+        assert post("/row", officer, name="NDD", action="unlock").status_code == 200
+        assert post("", other, name="NDD", key=thief, values=dict(petMerge=2)).status_code == 200
+        assert post("", guest, name="NDD", key=KEY, values=dict(petMerge=3)).status_code == 403
+        bonus = dict(skill=0, mount=0, petMerge=40, mountMerge=0)
+        assert post("/bonus", officer, **bonus).status_code == 200
+        assert post("/estimate", guest, petMerge=2).json()["points"] == 3500

@@ -22,3 +22,17 @@ Added in relay 1.4:
 - Any tx client may send {type:"roster",war,online,total,seen,completedAt} without a reservation. Accepted when online <= seen <= total and seen is at least 80% of total. Reply {type:"roster",ok,reason}. state.online gains seen. The surveyStart/surveyDone flow remains for app 0.1.3.
 - Relay 1.5: command action "clear" (officer/admin) sets state.command to null on every client.
 - A lone sender may settle a change above maxJump after 1.2 s of consistent reports, and a decrease after 5 s. With another healthy sender two matching reports are required.
+
+## 재화표
+
+모든 요청에 `Authorization: Bearer <세션>`이 필요하다. 값의 이름과 범위는 `server/resources.py`의 `Values`를 따른다.
+
+| 요청 | 권한 | 내용 |
+|---|---|---|
+| `GET /api/resources` | 접속자 | 열, 닉네임별 값과 예상 점수. 간부에게는 삭제한 열과 닉네임도 준다 |
+| `POST /api/resources` | 접속자 | `{name, key, values}`. `key`는 기기가 만든 20자 이상 값. 보내지 않은 값은 유지한다 |
+| `POST /api/resources/mine` | 접속자 | `{name, key}`. 키가 맞으면 저장된 값을 준다 |
+| `POST /api/resources/estimate` | 접속자 | `values`만 보내 예상 점수를 계산한다. 저장하지 않는다 |
+| `POST /api/resources/column` | 간부 | `{key, deleted}`. 열 삭제와 되돌리기 |
+| `POST /api/resources/row` | 간부 | `{name, action}`. `delete`, `restore`, `unlock` |
+| `POST /api/resources/bonus` | 간부 | `{skill, mount, petMerge, mountMerge}`. 클랜 기술 보너스 0~80% |

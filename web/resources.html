@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="theme-color" content="#1fa3ad" />
+    <meta name="robots" content="noindex" />
+    <title>ELITE KOR 재화표</title>
+    <link rel="icon" href="/static/icon-192.png" />
+    <link rel="stylesheet" href="/static/resources.css?v=1" />
+    <script src="/static/resources.js?v=1" defer></script>
+  </head>
+  <body>
+    <header class="top">
+      <h1>재화표</h1>
+      <a class="btn small slate" href="/">점수판</a>
+      <button id="officerBtn" class="btn small slate" type="button">간부 로그인</button>
+    </header>
+    <main>
+      <section class="totals" aria-label="클랜 합계">
+        <div class="card total">
+          <svg aria-hidden="true"><use href="/static/icons.svg#star" /></svg>
+          <span>클랜 예상 점수</span><strong id="sumPoints">—</strong>
+        </div>
+        <div class="card total people">
+          <span>등록</span><strong id="sumPeople">—</strong>
+        </div>
+      </section>
+      <button id="mineBtn" class="btn wide" type="button">내 재화 등록</button>
+      <section class="board" aria-label="재화표">
+        <div class="scroll" tabindex="0">
+          <table>
+            <thead><tr id="head"></tr></thead>
+            <tbody id="rows"></tbody>
+          </table>
+        </div>
+        <p id="empty" class="empty">불러오는 중</p>
+      </section>
+      <section id="officerPanel" class="card officer" hidden>
+        <h2>간부 메뉴</h2>
+        <p class="hint">열 이름 옆의 ✕를 누르면 그 열이 표에서 삭제됩니다. 닉네임을 누르면 수정, 잠금 해제, 삭제를 할 수 있습니다.</p>
+        <div id="goneColumns" class="chips" hidden></div>
+        <div id="goneRows" class="chips" hidden></div>
+        <form id="bonusForm">
+          <h3>클랜 기술 점수 보너스 (%)</h3>
+          <div class="fields four">
+            <label>스킬<input name="skill" inputmode="numeric" maxlength="2" /></label>
+            <label>탈것 소환<input name="mount" inputmode="numeric" maxlength="2" /></label>
+            <label>펫 합성<input name="petMerge" inputmode="numeric" maxlength="2" /></label>
+            <label>탈것 합성<input name="mountMerge" inputmode="numeric" maxlength="2" /></label>
+          </div>
+          <button class="btn small" type="submit">보너스 저장</button>
+        </form>
+      </section>
+      <p class="hint foot">
+        예상 점수는 지금 가진 재화를 해당 점수가 열리는 날에 모두 썼을 때의 값입니다. 26.1k처럼 게임이 줄여 보여 주는 수는 내림한 값이라 실제와 조금 다릅니다. 열쇠, 부화, 단조, 기술 연구 점수는 들어 있지 않습니다. 점수 기준은
+        <a href="https://forgemaster.pro/ko/" target="_blank" rel="noopener noreferrer">forgemaster.pro</a>(게임 2.13.0)입니다.
+      </p>
+    </main>
+    <dialog id="entry">
+      <form id="entryForm" method="dialog">
+        <h2 id="entryTitle">내 재화 등록</h2>
+        <label class="wide-field">닉네임<input name="name" maxlength="20" autocomplete="off" required /></label>
+        <div class="fields" id="entryFields"></div>
+        <p class="hint">빈칸은 저장된 값을 그대로 둡니다. 26.1k처럼 적어도 됩니다.</p>
+        <p class="estimate">예상 점수 <strong id="entryPoints">—</strong></p>
+        <p id="entryError" class="error" role="alert"></p>
+        <div class="actions">
+          <button class="btn slate" type="button" data-close>취소</button>
+          <button class="btn" type="submit">저장</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="login">
+      <form id="loginForm" method="dialog">
+        <h2>간부 로그인</h2>
+        <label class="wide-field">간부 코드<input name="code" type="password" autocomplete="off" maxlength="128" required /></label>
+        <p id="loginError" class="error" role="alert"></p>
+        <div class="actions">
+          <button class="btn slate" type="button" data-close>취소</button>
+          <button class="btn" type="submit">로그인</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="ask">
+      <h2 id="askTitle"></h2>
+      <p id="askText"></p>
+      <div id="askActions" class="actions stack"></div>
+    </dialog>
+    <div id="toast" role="status" aria-live="polite"></div>
+  </body>
+</html>

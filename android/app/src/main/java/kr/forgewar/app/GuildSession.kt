@@ -9,6 +9,8 @@ import java.util.concurrent.TimeUnit
 
 /** Everyone connects without a code. An officer code only upgrades the stored session. Call off the main thread. */
 internal object GuildSession {
+    class Refused(val code: Int, message: String) : IllegalStateException(message)
+
     private fun prefs(c: Context) = c.applicationContext.getSharedPreferences("forge", Context.MODE_PRIVATE)
     fun base(c: Context) = prefs(c).getString("server", null)?.trimEnd('/') ?: BuildConfig.DEFAULT_SERVER
     fun token(c: Context): String? = prefs(c).getString("token", null)
@@ -20,13 +22,25 @@ internal object GuildSession {
         if (token != null) request.header("Authorization", "Bearer $token")
         GuildConnection.builder(c).callTimeout(10, TimeUnit.SECONDS).build().newCall(request.build()).execute().use { res ->
             val data = runCatching { JSONObject(res.body?.string().orEmpty()) }.getOrDefault(JSONObject())
-            if (!res.isSuccessful) throw IllegalStateException(data.optString("detail").ifEmpty { "서버 응답 오류 (${res.code})" })
+            if (!res.isSuccessful) throw Refused(res.code, data.optString("detail").ifEmpty { "서버 응답 오류 (${res.code})" })
             return data
         }
     }
 
     private fun save(c: Context, data: JSONObject) {
         prefs(c).edit().putString("token", data.getString("token")).putString("role", data.getString("role")).apply()
+    }
+
+    /** A request in the current session. A session that ended is replaced once. */
+    fun call(c: Context, path: String, body: JSONObject): JSONObject {
+        val token = ensure(c)
+        return try {
+            post(c, path, body, token)
+        } catch (e: Refused) {
+            if (e.code != 401) throw e
+            expire(c, token)
+            post(c, path, body, ensure(c))
+        }
     }
 
     /** The activity and the service may ask at the same time, but only one guest session is created. */

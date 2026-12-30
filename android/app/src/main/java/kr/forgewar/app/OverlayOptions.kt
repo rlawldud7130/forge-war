@@ -8,7 +8,6 @@ import android.view.ViewConfiguration
 import android.view.WindowInsets
 import android.view.View
 import android.view.WindowManager
-import android.widget.Button
 import android.widget.CheckBox
 import android.widget.LinearLayout
 import android.widget.SeekBar
@@ -59,11 +58,13 @@ object OverlayOptions {
         }
         fun restore() {
             val bounds = limits()
-            val x = (bounds.first * p.getFloat(xKey,when(key) { "status" -> 0f; "score" -> 1f; else -> .5f })).roundToInt()
+            val x = (bounds.first * p.getFloat(xKey,when(key) { "status" -> 0f; "score", "scan" -> 1f; else -> .5f })).roundToInt()
             val y = when {
                 p.contains(yKey) -> (bounds.second * p.getFloat(yKey,0f)).roundToInt()
                 // Above the score digits, which must stay readable for the capture.
                 key == "command" -> (bounds.second * .96f).roundToInt()
+                // Between the panels and buttons whose numbers are read.
+                key == "scan" -> (bounds.second * .45f).roundToInt()
                 else -> 0
             }
             move(x, y, bounds)
@@ -141,18 +142,18 @@ object OverlayOptions {
             visibility = View.GONE
             setPadding(c.dp(6),0,c.dp(6),c.dp(8))
         }
-        root.addView(Button(c).apply {
-            text = "오버레이 설정  ▾"
+        root.addView(Ui.button(c, "수신 창 모양 ▾", Ui.SLATE_LIGHT) {}.apply {
             setOnClickListener {
                 val opening = section.visibility != View.VISIBLE
                 section.visibility = if (opening) View.VISIBLE else View.GONE
-                text = if (opening) "오버레이 설정  ▴" else "오버레이 설정  ▾"
+                text = if (opening) "수신 창 모양 ▴" else "수신 창 모양 ▾"
             }
         })
         root.addView(section)
         section.addView(CheckBox(c).apply {
             text = "점수판 축소"
-            setTextColor(0xffdbeafe.toInt())
+            setTextColor(Ui.INK)
+            typeface = Ui.font(c)
             isChecked = p.getBoolean("compact", false)
             setOnCheckedChangeListener { _, checked ->
                 p.edit().putBoolean("compact", checked).apply()
@@ -160,7 +161,7 @@ object OverlayOptions {
             }
         })
         fun slider(key: String, title: String, low: Int, high: Int, initial: Int, unit: String = "%") {
-            val caption = TextView(c).apply { textSize = 14f; setTextColor(0xffe6edf8.toInt()) }
+            val caption = TextView(c).apply { textSize = 14f; setTextColor(Ui.INK); typeface = Ui.font(c) }
             val bar = SeekBar(c)
             fun show(v: Int) {
                 val value = "$v$unit"
@@ -184,13 +185,10 @@ object OverlayOptions {
         }
         slider("size","글자 크기",12,24,14," sp")
         slider("opacity","불투명도",25,78,78)
-        section.addView(Button(c).apply {
-            text = "창 위치 초기화"
-            setOnClickListener {
+        section.addView(Ui.button(c, "창 위치 초기화", Ui.SLATE_LIGHT) {
                 p.edit().remove("statusDragX").remove("statusDragY").remove("scoreDragX").remove("scoreDragY")
-                    .remove("commandDragX").remove("commandDragY").apply()
+                    .remove("commandDragX").remove("commandDragY").remove("scanDragX").remove("scanDragY").apply()
                 apply()
-            }
         })
         return root
     }

@@ -1,0 +1,165 @@
+package kr.forgewar.app
+
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.os.Handler
+import android.os.Looper
+import android.text.Editable
+import android.text.TextWatcher
+import android.view.Gravity
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.Toast
+import org.json.JSONObject
+import java.util.Locale
+
+/** Scanned amounts, which can be corrected by hand, the expected points, and the upload to the table. */
+@SuppressLint("ViewConstructor")
+internal class ScanPage(private val host: Activity, private val scan: () -> Unit) : LinearLayout(host) {
+    private val ui = Handler(Looper.getMainLooper())
+    private val inputs = LinkedHashMap<Resources.Field, EditText>()
+    private val start = Ui.button(host, "스캔 시작") { scan() }
+    private val points = Ui.text(host, "—", 30f).apply { gravity = Gravity.CENTER }
+    private val parts = Ui.text(host, "", 13f, Ui.MUTED).apply { gravity = Gravity.CENTER; setLineSpacing(0f, 1.2f) }
+    private val name = Ui.input(host, "게임 닉네임").apply {
+        filters = arrayOf(android.text.InputFilter.LengthFilter(20))
+        setText(Resources.name(host))
+    }
+    private val upload = Ui.button(host, "재화표에 올리기") { send() }
+    private var shown = -1
+    private var filling = false
+    private var run = 0
+    private val estimate = Runnable { calculate() }
+
+    init {
+        orientation = VERTICAL
+        val gap = Ui.dp(host, 12f)
+        val guide = Ui.card(host)
+        guide.addView(Ui.text(host, "스캔을 켜고 게임에서 스킬, 펫, 기술 트리, 탈것 소환, 펫 합성, 탈것 합성 화면을 한 번씩 열어 주세요. 합성 화면에서는 합칠 것을 모두 선택하세요. 기술 트리 → 힘 → 총 보너스를 맨 아래로 내리면 추가 탈것 소환도 읽습니다.", 14f, Ui.MUTED)
+            .apply { setLineSpacing(0f, 1.2f) })
+        guide.addView(start, Ui.row(top = gap))
+        addView(guide, Ui.row())
+
+        val result = Ui.card(host)
+        result.addView(Ui.text(host, "예상 전쟁 점수", 14f, Ui.MUTED).apply { gravity = Gravity.CENTER }, Ui.row())
+        result.addView(points, Ui.row())
+        result.addView(parts, Ui.row(top = Ui.dp(host, 2f)))
+        for (field in Resources.Field.entries) {
+            val input = Ui.input(host, "").apply {
+                gravity = Gravity.END or Gravity.CENTER_VERTICAL
+                contentDescription = field.label
+                addTextChangedListener(object : TextWatcher {
+                    override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                    override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                    override fun afterTextChanged(s: Editable?) { if (!filling) edited() }
+                })
+            }
+            inputs[field] = input
+            result.addView(LinearLayout(host).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                addView(Ui.icon(host, field.icon, 30f))
+                addView(Ui.text(host, field.label, 15f), LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = Ui.dp(host, 10f) })
+                addView(input, LayoutParams(Ui.dp(host, 128f), LayoutParams.WRAP_CONTENT))
+            }, Ui.row(top = Ui.dp(host, 8f)))
+        }
+        addView(result, Ui.row(top = gap))
+
+        val share = Ui.card(host)
+        share.addView(Ui.text(host, "닉네임", 14f, Ui.MUTED))
+        share.addView(name, Ui.row(top = Ui.dp(host, 4f)))
+        share.addView(upload, Ui.row(top = gap))
+        addView(share, Ui.row(top = gap))
+        refresh()
+    }
+
+    /** Called twice a second while the app is open. */
+    fun refresh() {
+        val label = if (ScanService.running) "스캔 끝내기" else "스캔 시작"
+        if (start.text.toString() != label) {
+            start.text = label
+            start.paint(if (ScanService.running) Ui.RED else Ui.BLUE)
+        }
+        if (shown == Resources.version) return
+        shown = Resources.version
+        val values = Resources.values(host)
+        filling = true
+        for ((field, input) in inputs) {
+            val text = values[field]?.let { String.format(Locale.US, "%,d", it) }.orEmpty()
+            if (input.text.toString() != text) input.setText(text)
+        }
+        filling = false
+        calculate()
+    }
+
+    private fun typed(): Map<Resources.Field, Long>? {
+        val out = LinkedHashMap<Resources.Field, Long>()
+        for ((field, input) in inputs) {
+            val value = Resources.parse(input.text.toString()) ?: continue
+            val low = if (field == Resources.Field.SKILL_COST || field == Resources.Field.MOUNT_COST) 1L else 0L
+            if (value !in low..field.limit) return null
+            out[field] = value
+        }
+        return out
+    }
+
+    private fun edited() {
+        typed()?.let { Resources.save(host, it) }
+        ui.removeCallbacks(estimate)
+        ui.postDelayed(estimate, 400)
+    }
+
+    private fun work(job: () -> JSONObject, done: (JSONObject?, String) -> Unit) = Thread {
+        var message = ""
+        val data = try {
+            job()
+        } catch (e: Exception) {
+            message = if (e is java.io.IOException) "서버에 연결할 수 없습니다." else e.message ?: "요청에 실패했습니다."
+            null
+        }
+        ui.post { if (!host.isDestroyed) done(data, message) }
+    }.start()
+
+    /** The server holds the points table, so new game rules need no app update. */
+    private fun calculate() {
+        val mine = ++run
+        val values = typed()
+        if (values.isNullOrEmpty()) {
+            points.text = "—"
+            parts.text = if (values == null) "숫자를 확인해 주세요. 26.1k처럼 적어도 됩니다." else "아직 읽은 숫자가 없습니다"
+            return
+        }
+        work({ GuildSession.call(host.applicationContext, "/api/resources/estimate", Resources.json(values)) }) { data, message ->
+            if (mine != run) return@work
+            if (data == null) {
+                points.text = "—"
+                parts.text = message
+                return@work
+            }
+            points.text = String.format(Locale.US, "%,d", data.optLong("points"))
+            val found = data.optJSONObject("parts") ?: JSONObject()
+            parts.text = listOf("skill" to "스킬", "mount" to "탈것", "petMerge" to "펫 합성", "mountMerge" to "탈것 합성").mapNotNull { (key, label) ->
+                found.optJSONObject(key)?.let { String.format(Locale.US, "%s %,d회 %,d점", label, it.optLong("count"), it.optLong("points")) }
+            }.joinToString("\n")
+        }
+    }
+
+    private fun toast(text: String) = Toast.makeText(host, text, Toast.LENGTH_LONG).show()
+
+    private fun send() {
+        val nickname = name.text.toString().trim()
+        val values = typed()
+        when {
+            nickname.isEmpty() -> return toast("닉네임을 적어 주세요.")
+            values == null -> return toast("숫자를 확인해 주세요.")
+            values.isEmpty() -> return toast("먼저 스캔하거나 숫자를 적어 주세요.")
+        }
+        Resources.saveName(host, nickname)
+        upload.isEnabled = false
+        val app = host.applicationContext
+        val body = JSONObject().put("name", nickname).put("key", Resources.key(app)).put("values", Resources.json(requireNotNull(values)))
+        work({ GuildSession.call(app, "/api/resources", body) }) { data, message ->
+            upload.isEnabled = true
+            toast(if (data != null) "재화표에 올렸습니다." else message)
+        }
+    }
+}

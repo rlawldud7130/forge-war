@@ -58,12 +58,13 @@ object PresenceTrend {
     class Panel(c: Context): LinearLayout(c) {
         private val scale = resources.displayMetrics.density
         private val summary = TextView(c).apply {
-            setTextColor(0xffe2e8f0.toInt())
+            setTextColor(Ui.INK)
+            typeface = Ui.font(c)
             textSize = 15f
             setPadding(8,18,8,18)
         }
         private val plot = object : View(c) {
-            private val ink=Paint(Paint.ANTI_ALIAS_FLAG).apply {color=0xff67d5bb.toInt();strokeWidth=2f*scale}
+            private val ink=Paint(Paint.ANTI_ALIAS_FLAG).apply {color=0xff157781.toInt();strokeWidth=2f*scale}
             override fun onDraw(canvas: Canvas) {
                 val data = synchronized(PresenceTrend) { points.toList().takeLast(60) }
                 if(data.isEmpty()) return
