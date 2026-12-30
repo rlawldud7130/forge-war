@@ -86,6 +86,10 @@ class Owner(Strict):
     _name = field_validator("name")(clean_name)
 
 
+class Device(Strict):
+    key: str | None = Field(default=None, min_length=20, max_length=100)
+
+
 class Column(Strict):
     key: str
     deleted: bool

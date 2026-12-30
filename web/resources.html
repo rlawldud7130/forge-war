@@ -7,8 +7,9 @@
     <meta name="robots" content="noindex" />
     <title>ELITE KOR 재화표</title>
     <link rel="icon" href="/static/icon-192.png" />
-    <link rel="stylesheet" href="/static/resources.css?v=3" />
-    <script src="/static/resources.js?v=2" defer></script>
+    <link rel="apple-touch-icon" href="/static/iphone-touch.png" />
+    <link rel="stylesheet" href="/static/resources.css?v=4" />
+    <script src="/static/resources.js?v=3" defer></script>
   </head>
   <body>
     <header class="top">
@@ -27,7 +28,11 @@
         </div>
         <div id="sumDays" class="card days" aria-label="클랜 일차별 예상 점수"></div>
       </section>
-      <button id="mineBtn" class="btn wide" type="button">내 재화 등록</button>
+      <div class="enter">
+        <button id="mineBtn" class="btn" type="button">내 재화 입력</button>
+        <a class="btn slate" href="https://download.nddhub.link/apps/forge-war" target="_blank" rel="noopener noreferrer">앱 다운로드</a>
+      </div>
+      <p class="hint foot web-only">아이폰은 앱 없이 <b>내 재화 입력</b>에서 숫자를 적어 올릴 수 있습니다. 안드로이드는 앱이 게임 화면을 읽어 줍니다.</p>
       <section class="board" aria-label="재화표">
         <div class="scroll" tabindex="0">
           <table>
@@ -69,8 +74,8 @@
       <form id="entryForm" method="dialog">
         <h2 id="entryTitle">내 재화 등록</h2>
         <label class="wide-field">닉네임<input name="name" maxlength="20" autocomplete="off" required /></label>
-        <div class="fields" id="entryFields"></div>
-        <p class="hint">빈칸은 저장된 값을 그대로 둡니다. 26.1k처럼 적어도 됩니다.</p>
+        <div id="entryFields"></div>
+        <p class="hint">아는 숫자만 적어도 됩니다. 빈칸은 저장된 값을 그대로 둡니다. 게임에 26.1k로 보이면 26.1을 적고 k를 누르세요.</p>
         <p class="estimate">예상 합계 <strong id="entryPoints">—</strong></p>
         <div id="entryDays" class="days"></div>
         <p id="entryError" class="error" role="alert"></p>

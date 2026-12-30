@@ -3,6 +3,7 @@ import contextlib
 import json
 import mimetypes
 import os
+import secrets
 import signal
 import time
 from collections import defaultdict, deque
@@ -33,7 +34,7 @@ from .models import (
     now,
 )
 from .relay import Peer, Relay
-from .resources import Bonus, Column, Entry, Owner, RowAction, Table, Values
+from .resources import Bonus, Column, Device, Entry, Owner, RowAction, Table, Values
 from .store import Store, digest
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -41,6 +42,7 @@ BOARD_PARENT = "https://gptjyp-ops.github.io"
 # The short address reaches the same relay through Cloudflare. PUBLIC_ORIGIN stays the direct one.
 # Other sites live on other nddhub.link names, so only this exact name is allowed.
 EXTRA_ORIGINS = ("https://forge.nddhub.link",)
+DEVICE_COOKIE = "resource_key"
 
 
 class Limit:
@@ -311,6 +313,23 @@ def create_app(settings=None):
     @app.post("/api/resources/mine")
     async def my_resources(data: Owner, user=Depends(writer)):
         return await table.mine(data.name, data.key)
+
+    @app.post("/api/resources/device")
+    async def resource_device(data: Device, request: Request, user=Depends(writer)):
+        """Safari clears what a page stored after a week without a visit, but keeps a server cookie."""
+        saved = request.cookies.get(DEVICE_COOKIE, "")
+        key = data.key or (saved if 20 <= len(saved) <= 100 else secrets.token_hex(24))
+        response = JSONResponse(dict(key=key))
+        response.set_cookie(
+            DEVICE_COOKIE,
+            key,
+            max_age=400 * 86400,
+            path="/api/resources",
+            secure=cfg.origin.startswith("https:"),
+            httponly=True,
+            samesite="strict",
+        )
+        return response
 
     @app.post("/api/resources/estimate")
     async def expected_points(data: Values, user=Depends(authorized)):

@@ -31,6 +31,7 @@ Added in relay 1.4:
 | `GET /api/resources` | 접속자 | 열, 닉네임별 값과 예상 점수. 간부에게는 삭제한 열과 닉네임도 준다 |
 | `POST /api/resources` | 접속자 | `{name, key, values}`. `key`는 기기가 만든 20자 이상 값. 보내지 않은 값은 유지한다 |
 | `POST /api/resources/mine` | 접속자 | `{name, key}`. 키가 맞으면 저장된 값을 준다 |
+| `POST /api/resources/device` | 접속자 | 웹 전용. `{key?}`를 보내면 그 키를, 없으면 쿠키의 키나 새 키를 `{key}`로 주고 쿠키에 보관한다. Safari가 저장 공간을 비워도 닉네임이 잠기지 않게 한다 |
 | `POST /api/resources/estimate` | 접속자 | `values`만 보내 `{points, days, parts}`를 받는다. `days`는 일차별 점수다. 저장하지 않는다 |
 | `POST /api/resources/column` | 간부 | `{key, deleted}`. 열 삭제와 되돌리기 |
 | `POST /api/resources/row` | 간부 | `{name, action}`. `delete`, `restore`, `unlock` |

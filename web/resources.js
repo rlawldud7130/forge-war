@@ -14,21 +14,31 @@
     },
     UNITS = { skill: '회', mount: '회', eggShell: '개' },
     DAYS = [1, 2, 3, 4, 5],
-    FIELDS = [
-      ['skillTicket', '스킬 티켓'],
-      ['skillCost', '스킬 5회 비용'],
-      ['mountKey', '태엽'],
-      ['mountCost', '탈것 1회 비용'],
-      ['petMerge', '합칠 펫과 알 수'],
-      ['mountMerge', '합칠 탈것 수'],
-      ['eggShell', '알껍질'],
-      ['eggCost', '알 1회 비용'],
-      ['greenPotion', '녹색 물약'],
-      ['mountExtra', '추가 탈것 소환 (%)'],
-      ['mountDiscount', '탈것 비용 할인 (%)'],
-      ['eggExtra', '추가 알 소환 (%)'],
-      ['skillDiscount', '스킬 비용 할인 (%)'],
+    // Grouped by the game screen that shows the numbers. The last item marks amounts the game shortens to 26.1k.
+    GROUPS = [
+      ['스킬', 'ticket', '스킬 화면에 있습니다.', [
+        ['skillTicket', '스킬 티켓', true],
+        ['skillCost', '스킬 5회 비용'],
+      ]],
+      ['탈것', 'mount', '탈것 소환 화면과 탈것 합성 화면에 있습니다.', [
+        ['mountKey', '태엽', true],
+        ['mountCost', '탈것 1회 비용'],
+        ['mountMerge', '합칠 탈것 수'],
+      ]],
+      ['펫과 알', 'pet', '펫 화면과 펫 합성 화면에 있습니다.', [
+        ['petMerge', '합칠 펫과 알 수'],
+        ['eggShell', '알껍질', true],
+        ['eggCost', '알 1회 비용'],
+      ]],
+      ['기술', 'potion', '기술 트리 화면에 있습니다.', [['greenPotion', '녹색 물약', true]]],
+      ['총 보너스 (선택)', 'star', '기술 트리의 총 보너스 목록에 있습니다. 소환 비용을 적었다면 할인은 비워 두세요.', [
+        ['mountExtra', '추가 탈것 소환 (%)'],
+        ['mountDiscount', '탈것 비용 할인 (%)'],
+        ['eggExtra', '추가 알 소환 (%)'],
+        ['skillDiscount', '스킬 비용 할인 (%)'],
+      ]],
     ],
+    FIELDS = GROUPS.flatMap((group) => group[3]),
     memory = {};
   let view = null,
     sort = { key: 'points', down: true },
@@ -47,9 +57,20 @@
     else if (value !== undefined) memory[key] = value;
     return memory[key] ?? '';
   }
-  function deviceKey() {
+  let keptKey = false;
+  async function deviceKey() {
     if (app) return app.key();
     let key = stored('forgewar.resource.key');
+    // The server keeps a copy in a cookie, because Safari clears this storage after a week without a visit.
+    if (!keptKey)
+      try {
+        key = (await api('/api/resources/device', key ? { key } : {})).key;
+        stored('forgewar.resource.key', key);
+        keptKey = true;
+      } catch (e) {
+        // An older server has no such address. Any other failure must not create a second key.
+        if (e.status !== 404 && e.status !== 405 && !key) throw e;
+      }
     if (!key) {
       key = [...crypto.getRandomValues(new Uint8Array(24))].map((n) => n.toString(16).padStart(2, '0')).join('');
       stored('forgewar.resource.key', key);
@@ -222,7 +243,7 @@
     $('sumPoints').textContent = total('points');
     showDays('sumDays', (day) => total('day' + day));
     $('sumPeople').textContent = view.rows.length + '명';
-    $('mineBtn').textContent = view.rows.some((r) => r.name === mine) ? '내 재화 수정' : '내 재화 등록';
+    $('mineBtn').textContent = view.rows.some((r) => r.name === mine) ? '내 재화 수정' : '내 재화 입력';
     $('officerBtn').textContent = view.officer ? '간부 로그아웃' : '간부 로그인';
     $('officerBtn').hidden = Boolean(app && view.officer);
     $('officerPanel').hidden = !view.officer;
@@ -296,8 +317,33 @@
     ]);
   }
 
-  for (const [key, label] of FIELDS)
-    $('entryFields').append(make('label', {}, label, make('input', { name: key, inputMode: 'text', autocomplete: 'off', maxLength: 13 })));
+  function field([key, label, short]) {
+    // The number pad of a phone has no letter k, so a button adds it.
+    const input = make('input', { id: 'f-' + key, name: key, inputMode: 'decimal', autocomplete: 'off', maxLength: 13 }),
+      title = make('label', { htmlFor: input.id, textContent: label });
+    if (!short) return make('div', {}, title, input);
+    const unit = make('button', { type: 'button', textContent: 'k' });
+    unit.setAttribute('aria-label', label + '에 k 붙이기');
+    unit.onclick = () => {
+      const text = input.value.trim();
+      if (!text) return input.focus();
+      input.value = /k$/i.test(text) ? text.slice(0, -1) : text.replace(/m$/i, '') + 'k';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    };
+    return make('div', {}, title, make('div', { className: 'amount' }, input, unit));
+  }
+  GROUPS.forEach(([title, image, where, fields], i) => {
+    const folded = i === GROUPS.length - 1;
+    $('entryFields').append(
+      make(
+        folded ? 'details' : 'section',
+        { className: 'group' },
+        make(folded ? 'summary' : 'h3', {}, icon(image), title),
+        make('p', { className: 'hint', textContent: where }),
+        make('div', { className: 'fields' }, ...fields.map(field)),
+      ),
+    );
+  });
   function readForm() {
     const values = {};
     for (const [key, label] of FIELDS) {
@@ -328,7 +374,14 @@
     form.name.value = name || '';
     form.name.readOnly = Boolean(other);
     $('entryError').textContent = '';
+    fill(values);
+    showEstimate();
+    if (!$('entry').open) $('entry').showModal();
+  }
+  function fill(values, onlyEmpty) {
+    const form = $('entryForm').elements;
     for (const [key] of FIELDS) {
+      if (onlyEmpty && form[key].value.trim()) continue;
       let value = values[key];
       // Prices are stored per press of the button. This form always shows five skills and one mount.
       if (key === 'skillCost' && value) value = Math.round((value / values.skillCount) * 5);
@@ -336,15 +389,24 @@
       if (key === 'eggCost' && value) value = Math.round(value / values.eggCount);
       form[key].value = value == null ? '' : value;
     }
-    showEstimate();
-    if (!$('entry').open) $('entry').showModal();
   }
+  // Typing a nickname this device registered before brings its numbers back. Numbers already typed stay.
+  $('entryForm').elements.name.onchange = async (event) => {
+    const name = event.target.value.trim();
+    if (!name || editing.other) return;
+    try {
+      const mine = await api('/api/resources/mine', { name, key: await deviceKey() });
+      if (!mine.found || event.target.value.trim() !== name) return;
+      fill(mine.values, true);
+      showEstimate();
+    } catch {}
+  };
   $('mineBtn').onclick = async () => {
     const name = myName();
     let values = {};
     if (name)
       try {
-        values = (await api('/api/resources/mine', { name, key: deviceKey() })).values;
+        values = (await api('/api/resources/mine', { name, key: await deviceKey() })).values;
       } catch (e) {
         toast(e.message);
         return;
@@ -364,7 +426,7 @@
     try {
       const values = readForm();
       if (!Object.keys(values).length) throw Error('숫자를 하나 이상 적어 주세요.');
-      await api('/api/resources', { name, key: deviceKey(), values });
+      await api('/api/resources', { name, key: await deviceKey(), values });
       if (!editing.other) {
         if (app) app.saveName(name);
         else stored('forgewar.resource.name', name);
