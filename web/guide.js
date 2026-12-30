@@ -444,11 +444,10 @@
   }
   const SCAN = ['탈것 소환', '탈것 합성', '스킬', '펫', '펫 합성', '기술 트리', '추가 탈것', '추가 알', '스킬 소환'];
   /** The app's own progress window. It is at the top left and leaves for a moment while an amount under it is read. */
-  function checklist(count, hidden) {
-    if (hidden) return;
+  function checklist(count, top) {
     const w = PW * 0.54,
       x = X + 2,
-      y = Y + 3;
+      y = Y + (top ? 3 : 134);
     box(x, y, w, 67, 6, '#3d4c63f2', 1.8);
     text(`재화 스캔 ${count}/${SCAN.length}`, x + 31, y + 11, 8.2, '#fff', 'center', 1.8);
     button('끝내기', x + w - 34, y + 3, 31, 15, BLUE, 0, 7.6);
@@ -622,7 +621,7 @@
           phone(() => {
             home();
             mark(4, 12, 76, 25, p);
-            if (p > 0.85) checklist(0);
+            checklist(0);
           });
         }],
         ['메인 화면에서 탈것 소환을 열고, 이어서 탈것 합성을 엽니다. 합칠 것은 모두 선택합니다.', (p) => {
@@ -639,14 +638,14 @@
             checklist(i + (q > 0.65 ? 1 : 0));
           });
         }],
-        ['스킬, 펫 화면을 엽니다. 숫자를 읽는 동안 진행 창이 잠깐 사라졌다가 ✓와 함께 돌아옵니다. 소환 레벨과 별도 읽습니다.', (p) => {
+        ['스킬, 펫 화면을 엽니다. 펫 화면에서는 진행 창이 잠깐 사라졌다가 ✓와 함께 돌아옵니다. 소환 레벨과 별도 읽습니다.', (p) => {
           const i = p < 0.5 ? 0 : 1,
             q = p * 2 - i;
           phone(() => {
             [skills, pets][i]();
             mark(2, 18, 48, 17, q);
             mark(55, [235, 174][i], 66, 35, q);
-            checklist(2 + i + (q > 0.55 ? 1 : 0), q < 0.55);
+            if (!i || q > 0.55) checklist(2 + i + (q > 0.55 ? 1 : 0));
           });
         }],
         ['펫 화면에서 펫 합성을 열고 합칠 것을 모두 선택합니다.', (p) => {
@@ -663,21 +662,21 @@
           phone(() => {
             tech();
             mark(2, 35, 48, 17, p);
-            checklist(p > 0.55 ? 6 : 5, p < 0.55);
+            checklist(p > 0.55 ? 6 : 5);
           });
         }],
-        ['그 안의 힘, 그리고 스킬, 펫 & 기술의 총 보너스를 아래로 내립니다.', (p) => {
+        ['그 안의 힘, 그리고 스킬, 펫 & 기술의 총 보너스를 아래로 내립니다. 읽는 동안 진행 창은 위로 올라갑니다.', (p) => {
           const i = p < 0.5 ? 0 : 1,
             q = p * 2 - i,
             go = part(q, 0.1, 0.6);
           phone(() => {
             bonuses(i, go);
-            checklist((i ? 7 : 6) + (q > 0.75 ? i + 1 : 0));
+            checklist((i ? 7 : 6) + (q > 0.75 ? i + 1 : 0), true);
           });
           if (q < 0.65) finger(X + 52, mix(Y + 230, Y + 130, go), 0.7);
         }],
         ['끝내기를 누르면 읽은 숫자가 재화표에 자동으로 저장됩니다. 전에 올린 숫자는 새 숫자로 바뀝니다.', (p) => {
-          const t = tap(p, X + PW * 0.54 - 16, Y + 14, 0.02, 0.24);
+          const t = tap(p, X + PW * 0.54 - 16, Y + 145, 0.02, 0.24);
           phone(() => {
             if (!t.done) {
               home();

@@ -123,7 +123,7 @@ try {
         Adb shell input swipe 540 1800 540 500 300
         Start-Sleep 1
         Shot 'scan9b'
-        # A second scan, still offline: the nickname is known now, so the list is one shorter and starts at the left.
+        # A second scan, still offline: the nickname is known now, so the list is one shorter.
         Adb shell am start -n "$App/.MainActivity" --ei tab 1 | Out-Null
         Adb shell input swipe 540 700 540 2000 200
         Start-Sleep 1
