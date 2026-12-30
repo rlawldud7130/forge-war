@@ -123,6 +123,21 @@ try {
         Adb shell input swipe 540 1800 540 500 300
         Start-Sleep 1
         Shot 'scan9b'
+        # A second scan, still offline: the nickname is known now, so the list is one shorter and starts at the left.
+        Adb shell am start -n "$App/.MainActivity" --ei tab 1 | Out-Null
+        Adb shell input swipe 540 700 540 2000 200
+        Start-Sleep 1
+        Tap '스캔 시작' | Out-Null
+        Start-Sleep 3
+        foreach ($File in Get-ChildItem $Frames -File | Where-Object { $_.BaseName -match 'home|skill|pet$' } | Sort-Object Name) {
+            Adb push $File.FullName "/data/local/tmp/$($File.Name)" | Out-Null
+            Adb shell chmod 644 "/data/local/tmp/$($File.Name)"
+            Adb shell am start -n "$App.test/$App.FrameActivity" --es file "/data/local/tmp/$($File.Name)" | Out-Null
+            Start-Sleep 5
+            Shot "again-$($File.BaseName)"
+            Adb shell rm "/data/local/tmp/$($File.Name)"
+        }
+        Adb shell am force-stop $App
     }
     Adb shell am start -n "$App/.MainActivity" --ei tab 0 | Out-Null
     Start-Sleep 1
