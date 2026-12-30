@@ -254,9 +254,11 @@
     document.querySelector('.scroll').scrollLeft = scroll;
     $('empty').hidden = view.rows.length > 0;
     $('empty').textContent = '아직 등록한 사람이 없습니다. 위 버튼으로 첫 번째로 등록해 보세요.';
-    const total = (key) =>
-      view.columns.some((c) => c.key === key) ? digits(view.rows.reduce((sum, r) => sum + (r.cells[key].value || 0), 0)) : '—';
+    const total = (key, write = digits) =>
+      view.columns.some((c) => c.key === key) ? write(view.rows.reduce((sum, r) => sum + (r.cells[key].value || 0), 0)) : '—';
     $('sumPoints').textContent = total('points');
+    $('sumPotion').textContent = total('greenPotion', short);
+    $('sumPotion').title = total('greenPotion');
     showDays('sumDays', (day) => total('day' + day));
     const people = view.rows.filter((r) => r.registered).length;
     $('sumPeople').textContent = people + '명';
