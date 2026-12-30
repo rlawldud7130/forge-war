@@ -62,16 +62,25 @@ internal object Resources {
     @Volatile var sending = false
         private set
 
-    /** Overwrites this nickname's row with the new numbers. [done] gets a message on the calling thread. */
-    fun upload(c: Context, done: (String) -> Unit) {
+    private val gate = Any()
+
+    /**
+     * Overwrites this nickname's row with the new numbers. [done] gets a message on the calling thread
+     * unless there was nothing to send. True means the table has everything. One upload runs at a time.
+     */
+    fun upload(c: Context, done: (String) -> Unit): Boolean = synchronized(gate) {
         val name = name(c)
         val (all, fields) = synchronized(this) { values(c) to pending(c) }
-        if (all.isEmpty()) return
-        if (name.isEmpty()) return done("닉네임을 적으면 재화표에 올릴 수 있습니다.")
+        if (all.isEmpty()) return true
+        if (name.isEmpty()) {
+            done("닉네임을 적으면 재화표에 올릴 수 있습니다.")
+            return false
+        }
         val whole = prefs(c).getString("sentName", "") != name
         val part = if (whole) all else all.filterKeys { it.key in fields }
-        if (part.isEmpty()) return
+        if (part.isEmpty()) return true
         sending = true
+        var sent = false
         val message = try {
             GuildSession.call(c, "/api/resources", JSONObject().put("name", name).put("key", key(c)).put("values", json(part)))
             synchronized(this) {
@@ -80,6 +89,7 @@ internal object Resources {
                 val left = pending(c).filterTo(HashSet()) { key -> now.entries.any { it.key.key == key && part[it.key] != it.value } }
                 prefs(c).edit().putString("sentName", name).putStringSet("pending", left).apply()
             }
+            sent = true
             "${name}의 재화표를 새 숫자로 바꿨습니다."
         } catch (e: Exception) {
             if (e is java.io.IOException) "서버에 연결하지 못했습니다. 앱에서 다시 올려 주세요." else e.message ?: "재화표에 올리지 못했습니다."
@@ -87,6 +97,7 @@ internal object Resources {
             sending = false
         }
         done(message)
+        return sent
     }
 
     @Synchronized

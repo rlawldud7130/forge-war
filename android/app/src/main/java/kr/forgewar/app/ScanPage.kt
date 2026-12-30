@@ -38,7 +38,7 @@ internal class ScanPage(private val host: Activity, private val scan: () -> Unit
         orientation = VERTICAL
         val gap = Ui.dp(host, 12f)
         val guide = Ui.card(host)
-        guide.addView(Ui.text(host, "스캔을 켜고 게임에서 탈것 소환, 탈것 합성, 스킬, 펫, 펫 합성, 기술 트리 화면을 차례로 열어 주세요. 닉네임이 비어 있을 때만 메인 화면도 열어 주세요. 합성 화면에서는 합칠 것을 모두 선택하세요. 추가 탈것은 기술 트리 → 힘 → 총 보너스, 추가 알과 스킬 소환은 스킬, 펫 & 기술 → 총 보너스를 아래로 내리면 읽습니다. 끝내면 재화표가 새 숫자로 바뀝니다.", 14f, Ui.MUTED)
+        guide.addView(Ui.text(host, "스캔을 켜고 게임에서 탈것 소환, 탈것 합성, 스킬, 펫, 펫 합성, 기술 트리 화면을 차례로 열어 주세요. 닉네임이 비어 있을 때만 메인 화면도 열어 주세요. 합성 화면에서는 합칠 것을 모두 선택하세요. 추가 탈것은 기술 트리 → 힘 → 총 보너스, 추가 알과 스킬 소환은 스킬, 펫 & 기술 → 총 보너스를 천천히 아래로 내리면 읽습니다. 모두 읽으면 재화표에 바로 등록됩니다. 중간에 끝내도 읽은 숫자는 등록됩니다.", 14f, Ui.MUTED)
             .apply { setLineSpacing(0f, 1.2f) })
         guide.addView(start, Ui.row(top = gap))
         addView(guide, Ui.row())
@@ -108,10 +108,10 @@ internal class ScanPage(private val host: Activity, private val scan: () -> Unit
         val waiting = Resources.waiting(host)
         val note = when {
             Resources.sending -> "재화표에 올리는 중"
-            ScanService.running -> "스캔을 끝내면 재화표에 자동으로 올라갑니다."
+            ScanService.running -> if (waiting) "모두 읽거나 스캔을 끝내면 재화표에 자동으로 등록됩니다." else "재화표에 등록했습니다."
             waiting && Resources.name(host).isEmpty() -> "게임 메인 화면을 스캔하거나 닉네임을 적어 주세요."
             waiting -> "아직 올리지 않은 숫자가 있습니다."
-            Resources.values(host).isEmpty() -> "스캔을 끝내면 재화표에 자동으로 올라갑니다."
+            Resources.values(host).isEmpty() -> "모두 읽거나 스캔을 끝내면 재화표에 자동으로 등록됩니다."
             else -> "재화표에 올렸습니다."
         }
         if (state.text.toString() != note) state.text = note

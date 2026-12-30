@@ -375,10 +375,10 @@
     amount(X + 6, Y + 22, '207', '#f4f1e6');
     tiles(15, Y + 48, 32);
     box(X + 14, Y + 150, PW - 28, 19, 4, SLATE, 1.8);
-    summon('소환 x1', '100', Y + 177, '#f4f1e6');
+    summon('소환 x1', '100', Y + 206, '#f4f1e6');
     g.fillStyle = '#5b6b8f';
-    g.fillRect(X, Y + 214, PW, 62);
-    for (let i = 0; i < 3; i++) box(X + 32 + i * 36, Y + 236, 26, 20, 7, '#7fc9d6', 1.8);
+    g.fillRect(X, Y + 243, PW, 33);
+    for (let i = 0; i < 3; i++) box(X + 32 + i * 36, Y + 251, 26, 18, 7, '#7fc9d6', 1.8);
     tabbed(1);
   }
   function tech() {
@@ -443,13 +443,13 @@
     g.restore();
   }
   const SCAN = ['탈것 소환', '탈것 합성', '스킬', '펫', '펫 합성', '기술 트리', '추가 탈것', '추가 알', '스킬 소환'];
-  /** The app's own progress window. It is at the top left and leaves for a moment while an amount under it is read. */
+  /** The app's own progress window. It stays at the left middle all the time. */
   function checklist(count) {
     const w = PW * 0.54,
       x = X + 2,
       y = Y + 134;
     box(x, y, w, 67, 6, '#3d4c63f2', 1.8);
-    text(`재화 스캔 ${count}/${SCAN.length}`, x + 31, y + 11, 8.2, '#fff', 'center', 1.8);
+    text(count < SCAN.length ? `재화 스캔 ${count}/${SCAN.length}` : '✓ 등록 완료', x + 31, y + 11, 8.2, '#fff', 'center', 1.8);
     button('끝내기', x + w - 34, y + 3, 31, 15, BLUE, 0, 7.6);
     SCAN.forEach((name, i) =>
       text((i < count ? '✓ ' : '· ') + name, x + 5 + Math.floor(i / 5) * 46, y + 25 + (i % 5) * 9, 7.6, i < count ? '#8df0a4' : '#fff', 'left'),
@@ -599,7 +599,7 @@
     },
     {
       name: '재화 스캔',
-      note: '점수 송신과 동시에 쓸 수 없습니다. 읽은 숫자와 닉네임은 앱에서 고칠 수 있습니다. 닉네임은 처음 한 번만 읽습니다. 진행 창은 끌어서 옮길 수 있고, 숫자를 가리면 읽는 동안만 사라집니다. 소환 레벨이 최대인데 별이 3개보다 적으면 앱에 승천 대기로 나옵니다.',
+      note: '점수 송신과 동시에 쓸 수 없습니다. 읽은 숫자와 닉네임은 앱에서 고칠 수 있습니다. 닉네임은 처음 한 번만 읽습니다. 진행 창은 끌어서 옮길 수 있고, 숫자를 가리면 창 옮기기라고 나옵니다. 소환 레벨이 최대인데 별이 3개보다 적으면 앱에 승천 대기로 나옵니다.',
       steps: [
         ['재화 스캔에서 스캔 시작을 누르고 화면 공유를 허용합니다.', (p) => {
           const t = tap(p, 214, 124);
@@ -638,14 +638,14 @@
             checklist(i + (q > 0.65 ? 1 : 0));
           });
         }],
-        ['스킬, 펫 화면을 엽니다. 펫 화면에서는 진행 창이 잠깐 사라졌다가 ✓와 함께 돌아옵니다. 소환 레벨과 별도 읽습니다.', (p) => {
+        ['스킬, 펫 화면을 엽니다. 소환 레벨과 별도 읽습니다.', (p) => {
           const i = p < 0.5 ? 0 : 1,
             q = p * 2 - i;
           phone(() => {
             [skills, pets][i]();
             mark(2, 18, 48, 17, q);
-            mark(55, [235, 174][i], 66, 35, q);
-            if (!i || q > 0.55) checklist(2 + i + (q > 0.55 ? 1 : 0));
+            mark(55, [235, 203][i], 66, 35, q);
+            checklist(2 + i + (q > 0.55 ? 1 : 0));
           });
         }],
         ['펫 화면에서 펫 합성을 열고 합칠 것을 모두 선택합니다.', (p) => {
@@ -665,17 +665,17 @@
             checklist(p > 0.55 ? 6 : 5);
           });
         }],
-        ['그 안의 힘, 그리고 스킬, 펫 & 기술의 총 보너스를 아래로 내립니다. 읽는 동안 진행 창은 사라집니다.', (p) => {
+        ['그 안의 힘, 그리고 스킬, 펫 & 기술의 총 보너스를 천천히 아래로 내립니다. 진행 창에 가려진 줄은 창을 벗어났을 때 읽습니다.', (p) => {
           const i = p < 0.5 ? 0 : 1,
             q = p * 2 - i,
             go = part(q, 0.1, 0.6);
           phone(() => {
             bonuses(i, go);
-            if (q > 0.75) checklist((i ? 7 : 6) + i + 1);
+            checklist((i ? 7 : 6) + (q > 0.75 ? i + 1 : 0));
           });
           if (q < 0.65) finger(X + 52, mix(Y + 230, Y + 130, go), 0.7);
         }],
-        ['끝내기를 누르면 읽은 숫자가 재화표에 자동으로 저장됩니다. 전에 올린 숫자는 새 숫자로 바뀝니다.', (p) => {
+        ['항목이 모두 ✓가 되면 재화표에 바로 등록됩니다. 전에 올린 숫자는 새 숫자로 바뀝니다. 끝내기를 누르면 앱으로 돌아갑니다.', (p) => {
           const t = tap(p, X + PW * 0.54 - 16, Y + 145, 0.02, 0.24);
           phone(() => {
             if (!t.done) {
@@ -698,7 +698,7 @@
               const pop = part(p, 0.55, 0.7);
               if (pop) box(X + 10, Y + 204 + (1 - pop) * 14, PW - 20, 52, 10, '#1fc23c');
               if (pop) text('NDD', X + PW / 2, Y + 220 + (1 - pop) * 14, 13, '#fff', 'center', 3);
-              if (pop) text('재화표에 저장했습니다', X + PW / 2, Y + 240 + (1 - pop) * 14, 13, '#fff', 'center', 3);
+              if (pop) text('재화표에 등록했습니다', X + PW / 2, Y + 240 + (1 - pop) * 14, 13, '#fff', 'center', 3);
             });
           });
           t.draw();
