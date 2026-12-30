@@ -18,12 +18,15 @@ internal object ResourceReader {
     enum class Screen { SKILL, PET, TECH, MOUNT, PET_MERGE, MOUNT_MERGE, BONUS, HOME }
 
     /**
-     * [values] is empty when the screen is open but the number on it cannot be used yet. [areas] are the
-     * places the reading depends on and [count] the one that changes while a merge list is open.
-     * [complete] is false while something is missing that the screen always shows.
+     * [values] is empty when the screen is open but the number on it cannot be used yet. [complete] is
+     * false while something is missing that the screen always shows, and [covered] is true when that lies
+     * under the progress window.
      */
     data class Reading(val screen: Screen, val values: Map<String, Long>, val rank: Rank? = null,
-        val complete: Boolean = false, val areas: List<Box> = emptyList(), val count: Box? = null)
+        val complete: Boolean = false, val covered: Boolean = false)
+
+    /** The progress window in the picture. It is never hidden, so no number is read from under it. */
+    data class Cover(val box: Box, val color: Int, val alpha: Double)
 
     /** Summon level and ascension stars beside a summon button. The game shows no number at the highest level, so [level] is null there. */
     data class Rank(val level: Int?, val stars: Int) {
@@ -57,16 +60,20 @@ internal object ResourceReader {
         return found
     }
 
-    fun read(p: Pixels): Reading? {
+    fun read(p: Pixels, cover: Cover? = null): Reading? {
         if (p.w < 320 || p.h < p.w * 1.5) return null
-        return tabs(p) ?: merge(p) ?: mount(p) ?: bonus(p) ?: name(p)?.let { Reading(Screen.HOME, emptyMap(), areas = listOf(it)) }
+        val window = cover?.box
+        return tabs(p, window) ?: merge(p, cover) ?: mount(p, window) ?: bonus(p)
+            ?: name(p)?.let { Reading(Screen.HOME, emptyMap(), complete = true, covered = it.under(window)) }
     }
+
+    private fun Box.under(window: Box?) = window != null && touches(window)
 
     private fun Pixels.x(f: Double) = (w * f).toInt().coerceIn(0, w - 1)
     private fun Pixels.size(f: Double) = (w * f).toInt()
 
     /** Skill, pet and tech tree share a row of three tabs. A popup dims it, so it no longer matches. */
-    private fun tabs(p: Pixels): Reading? {
+    private fun tabs(p: Pixels, window: Box?): Reading? {
         val columns = intArrayOf(p.x(.0926), p.x(.398), p.x(.833))
         for (y in (p.h * .6).toInt() until (p.h * .97).toInt() step 6) {
             val on = columns.indices.filter { blue(p[columns[it], y]) }
@@ -75,64 +82,65 @@ internal object ResourceReader {
             if ((y..min(p.h - 1, y + p.size(.12))).none { near(p[columns[0], it], 215, 215, 215, 6) }) continue
             val pills = pills(p, p.x(.2278), 0, (p.h * .25).toInt())
             val first = pills.firstOrNull()
-            fun amount(at: IntRange?) = at?.let { number(p, p.x(.10), p.x(.2278), it) }
             // The search for the amount starts at the top of the screen, so the way down to it counts too.
-            fun areas(at: IntRange?, button: IntRange?) = listOfNotNull(at?.let { Box(p.x(.08), 0, p.x(.24), it.last + 1) }, button?.let { button(p, it) })
+            fun hides(at: IntRange?) = Box(p.x(.08), 0, p.x(.24), (at?.last ?: p.size(.3)) + 1).under(window)
+            fun amount(at: IntRange?) = at?.takeIf { !hides(it) }?.let { number(p, p.x(.10), p.x(.2278), it) }
             return when (on[0]) {
                 0 -> {
                     val at = runs(p, p.x(.36), y - p.size(.45), y, p.size(.11), ::button).lastOrNull()
-                    val cost = at?.let { cost(p, it, .345, .655) }
+                    val cost = at?.let { cost(p, it, .345, .655, window) }
                     val have = amount(first)
                     // The button sells one or five at a time. The table keeps the price of one.
                     Reading(Screen.SKILL, if (have != null && cost != null)
-                        mapOf("skillTicket" to have, "skillCost" to cost.first, "skillCount" to cost.second) else emptyMap(), at?.let { rank(p, it) },
-                        have != null && cost != null, areas(first, at))
+                        mapOf("skillTicket" to have, "skillCost" to cost.first, "skillCount" to cost.second) else emptyMap(), at?.let { rank(p, it, window) },
+                        have != null && cost != null, hides(first) || cost == null && Box(p.x(.33), y - p.size(.45), p.x(.67), y).under(window))
                 }
                 1 -> {
                     val values = LinkedHashMap<String, Long>()
                     amount(first)?.let { values["eggShell"] = it }
                     // The summon button sits between the pets and the nests, well above the tabs.
                     val at = runs(p, p.x(.36), y - p.size(.9), y - p.size(.4), p.size(.11), ::button).lastOrNull()
-                    at?.let { cost(p, it, .345, .655) }
+                    at?.let { cost(p, it, .345, .655, window) }
                         ?.let { values["eggCost"] = it.first; values["eggCount"] = it.second }
-                    Reading(Screen.PET, if ("eggShell" in values) values else emptyMap(), at?.let { rank(p, it) },
-                        "eggShell" in values && "eggCost" in values, areas(first, at))
+                    Reading(Screen.PET, if ("eggShell" in values) values else emptyMap(), at?.let { rank(p, it, window) },
+                        "eggShell" in values && "eggCost" in values,
+                        hides(first) || "eggCost" !in values && Box(p.x(.33), y - p.size(.9), p.x(.67), y - p.size(.4)).under(window))
                 }
                 else -> {
                     val have = amount(pills.getOrNull(1))
-                    Reading(Screen.TECH, have?.let { mapOf("greenPotion" to it) }.orEmpty(), null, have != null, areas(pills.getOrNull(1), null))
+                    Reading(Screen.TECH, have?.let { mapOf("greenPotion" to it) }.orEmpty(), null, have != null, hides(pills.getOrNull(1)))
                 }
             }
         }
         return null
     }
 
-    /** A summon button with the level and stars to its right. */
-    private fun button(p: Pixels, at: IntRange) = Box(p.x(.33), at.first, p.x(.87), max(at.last, at.first + p.size(.165)) + 1)
-
     private fun pills(p: Pixels, x: Int, y0: Int, y1: Int) =
         runs(p, x, y0, y1, p.size(.027), ::pill).filter { it.count() <= p.size(.06) }
 
-    private fun mount(p: Pixels): Reading? {
+    private fun mount(p: Pixels, window: Box?): Reading? {
         // The progress window may cover a part of one edge, so the longer edge counts.
         val (side, panel) = listOf(.0556, .944).mapNotNull { f -> runs(p, p.x(f), 0, p.h, p.size(.9), ::white).firstOrNull()?.let { f to it } }
             .maxByOrNull { it.second.count() } ?: return null
         // Dimmed surroundings tell the popup from an ordinary white page.
         if (panel.first < 20 || dark(p, p.x(side), panel.first - p.size(.02)) == null ||
             (1..8).none { white(p[p.x(1 - side), panel.first + panel.count() * it / 9]) }) return null
-        val pill = pills(p, p.x(.574), panel.first, panel.first + p.size(.45)).firstOrNull() ?: return null
-        val have = number(p, p.x(.455), p.x(.574), pill)
+        val pill = pills(p, p.x(.574), panel.first, panel.first + p.size(.45)).firstOrNull()
+            ?: return if (Box(p.x(.574), panel.first, p.x(.574) + 1, panel.first + p.size(.45)).under(window)) Reading(Screen.MOUNT, emptyMap(), covered = true) else null
+        val hidden = Box(p.x(.44), panel.first, p.x(.59), pill.last + 1).under(window)
+        val have = if (hidden) null else number(p, p.x(.455), p.x(.574), pill)
         val at = runs(p, p.x(.36), pill.last, panel.last, p.size(.11), ::button).lastOrNull()
-        val cost = at?.let { cost(p, it, .35, .665) }
+        val cost = at?.let { cost(p, it, .35, .665, window) }
         return Reading(Screen.MOUNT, if (have != null && cost != null)
-            mapOf("mountKey" to have, "mountCost" to cost.first, "mountCount" to cost.second) else emptyMap(), at?.let { rank(p, it) },
-            have != null && cost != null, listOfNotNull(Box(p.x(.44), panel.first, p.x(.59), pill.last + 1), at?.let { button(p, it) }))
+            mapOf("mountKey" to have, "mountCost" to cost.first, "mountCount" to cost.second) else emptyMap(), at?.let { rank(p, it, window) },
+            have != null && cost != null, hidden || cost == null && Box(p.x(.33), pill.last, p.x(.68), panel.last).under(window))
     }
 
     /** `Lv. 78`, a progress bar and the stars stand in one column to the right of the button [at]. */
-    private fun rank(p: Pixels, at: IntRange): Rank? {
+    private fun rank(p: Pixels, at: IntRange, window: Box?): Rank? {
         val rows = at.first + p.size(.064)..at.first + p.size(.089)
         if (at.first + p.size(.165) >= p.h) return null
+        if (Box(p.x(.70), at.first, p.x(.87), at.first + p.size(.165) + 1).under(window)) return null
         val text = glyphs(p, p.x(.725), p.x(.85), rows, Ink.BLACK)
         if (text.isEmpty()) return null
         // The word for the highest level replaces the number, and the bar below it is gone.
@@ -155,7 +163,7 @@ internal object ResourceReader {
 
     private fun dark(p: Pixels, x: Int, y: Int): Int? = p[x, y.coerceAtLeast(0)].takeIf { max(r(it), max(g(it), b(it))) <= 110 }
 
-    private fun merge(p: Pixels): Reading? {
+    private fun merge(p: Pixels, cover: Cover?): Reading? {
         val head = listOf(.0833, .9167).mapNotNull { runs(p, p.x(it), 0, (p.h * .6).toInt(), p.size(.36), ::box).firstOrNull() }
             .maxByOrNull { it.count() } ?: return null
         if (head.count() > p.size(.55)) return null
@@ -167,7 +175,7 @@ internal object ResourceReader {
         val screen = if (pet) Screen.PET_MERGE else Screen.MOUNT_MERGE
         val key = if (pet) "petMerge" else "mountMerge"
         val line = head.last - p.size(.095)..head.last - p.size(.028)
-        val label = Box(p.x(.09), line.first, p.x(.43), line.last + 1)
+        if (Box(p.x(.09), line.first, p.x(.43), line.last + 1).under(cover?.box)) return Reading(screen, emptyMap(), covered = true)
         val text = glyphs(p, p.x(.10), p.x(.42), line, Ink.BLACK)
         var value = 0L
         var digits = 0
@@ -176,15 +184,54 @@ internal object ResourceReader {
             value = value * 10 + digit
             digits++
         }
-        if (digits in 1..5 && value > 0) return Reading(screen, mapOf(key to value), null, true, listOf(label), label)
+        if (digits in 1..5 && value > 0) return Reading(screen, mapOf(key to value), null, true)
         // Nothing selected. Only an empty list really means zero.
-        val list = head.last + p.size(.20)
-        val end = min(p.h, list + p.size(.5))
-        val areas = listOf(label, Box(p.x(.10), list, p.x(.45) + 1, end))
-        // Items fill the list from the left.
-        for (y in list until end step 4) for (x in p.x(.10)..p.x(.45) step 4)
-            if (!white(p[x, y])) return Reading(screen, emptyMap(), null, true, areas, label)
-        return Reading(screen, mapOf(key to 0L), null, true, areas, label)
+        return when (empty(p, head.last, cover)) {
+            true -> Reading(screen, mapOf(key to 0L), null, true)
+            false -> Reading(screen, emptyMap(), null, true)
+            null -> Reading(screen, emptyMap(), covered = true)
+        }
+    }
+
+    /**
+     * Whether nothing is in a merge list that starts below the row [head], or null when that cannot be
+     * told. The progress window lets a little of the list shine through its plain background. That is far
+     * too little for digits, but enough to tell white paper from items.
+     */
+    private fun empty(p: Pixels, head: Int, cover: Cover?): Boolean? {
+        val top = head + p.size(.20)
+        val end = min(p.h, top + p.size(.5))
+        // Items fill the list from the left, so the place of the first one has to be seen.
+        val first = Box(p.x(.12), top + p.size(.07), p.x(.25), top + p.size(.19))
+        val window = cover?.box
+        val back = cover?.let { c -> DoubleArray(3) { (c.color shr (16 - 8 * it) and 255) * c.alpha } }
+        val rim = p.size(.012)
+        var white = 0
+        var other = 0
+        var places = 0
+        var seen = 0
+        for (y in top until end step 4) for (x in p.x(.10)..p.x(.45) step 4) {
+            val start = x in first.left until first.right && y in first.top until first.bottom
+            if (start) places++
+            if (window == null || back == null || x !in window.left until window.right || y !in window.top until window.bottom) {
+                if (!white(p[x, y])) return false
+                if (start) seen++
+                continue
+            }
+            if (x - window.left < rim || window.right - x <= rim || y - window.top < rim || window.bottom - y <= rim) continue
+            // Letters and edges are not flat. Only the plain background tells what is behind it.
+            val c = p[x, y]
+            if (!near(p[x - 2, y], r(c), g(c), b(c), 2) || !near(p[x + 2, y], r(c), g(c), b(c), 2)) continue
+            val glow = 255 * (1 - cover.alpha)
+            val rest = doubleArrayOf(r(c) - back[0], g(c) - back[1], b(c) - back[2])
+            if (rest.any { it < -2.5 || it > glow + 2.5 }) continue
+            if (rest.all { it > glow - 3.5 }) { white++; if (start) seen++ } else other++
+        }
+        return when {
+            other > (white + other) * .02 -> false
+            places == 0 || seen < places * .3 -> null
+            else -> true
+        }
     }
 
     /**
@@ -200,8 +247,7 @@ internal object ResourceReader {
             }
             if (lit > 2) return null
         }
-        // Other popups look like this when the progress window lies over them, so it always has to go first.
-        return Reading(Screen.BONUS, emptyMap(), areas = listOf(Box(0, 0, p.w, p.h)))
+        return Reading(Screen.BONUS, emptyMap(), complete = true)
     }
 
     data class Box(val left: Int, val top: Int, val right: Int, val bottom: Int) {
@@ -230,7 +276,8 @@ internal object ResourceReader {
     }
 
     /** Price and number of draws on a summon button, for example `소환 x5` above `160`. */
-    private fun cost(p: Pixels, at: IntRange, from: Double, to: Double): Pair<Long, Long>? {
+    private fun cost(p: Pixels, at: IntRange, from: Double, to: Double, window: Box?): Pair<Long, Long>? {
+        if (Box(p.x(from) - p.size(.015), at.first, p.x(to) + p.size(.015), at.first + p.size(.165) + 1).under(window)) return null
         val middle = at.first + p.size(.071)
         val price = tail(glyphs(p, p.x(from), p.x(to), middle..min(at.last, at.first + p.size(.142)), Ink.WHITE))
             ?: tail(glyphs(p, p.x(from), p.x(to), middle..min(at.last, at.first + p.size(.142)), Ink.RED))

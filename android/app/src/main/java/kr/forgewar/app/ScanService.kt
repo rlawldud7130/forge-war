@@ -47,6 +47,7 @@ class ScanService : Service() {
         private const val CHANNEL = "forge-scan"
         private const val NOTIFY = 403
         private const val WIDTH = .54f
+        private const val ALPHA = .92f
         private val MOUNT_FIELDS = setOf(Resources.Field.MOUNT_EXTRA, Resources.Field.MOUNT_SAVE)
         private val SKILL_FIELDS = setOf(Resources.Field.EGG_EXTRA, Resources.Field.SKILL_SAVE)
         @Volatile var running = false
@@ -62,9 +63,9 @@ class ScanService : Service() {
         PET("펫", ResourceReader.Screen.PET),
         PET_MERGE("펫 합성", ResourceReader.Screen.PET_MERGE, "모두 선택"),
         TECH("기술 트리", ResourceReader.Screen.TECH),
-        MOUNT_BONUS("추가 탈것", ResourceReader.Screen.BONUS, "아래로"),
-        EGG_BONUS("추가 알", ResourceReader.Screen.BONUS, "아래로"),
-        SKILL_BONUS("스킬 소환", ResourceReader.Screen.BONUS, "아래로")
+        MOUNT_BONUS("추가 탈것", ResourceReader.Screen.BONUS, "천천히 아래로"),
+        EGG_BONUS("추가 알", ResourceReader.Screen.BONUS, "천천히 아래로"),
+        SKILL_BONUS("스킬 소환", ResourceReader.Screen.BONUS, "천천히 아래로")
     }
 
     private val handler = Handler(Looper.getMainLooper())
@@ -86,6 +87,8 @@ class ScanService : Service() {
     private var saved: ResourceReader.Reading? = null
     private var nextText = 0L
     private var lastText: Any? = null
+    private var cover: ResourceReader.Cover? = null
+    private var image: ResourceReader.Pixels? = null
 
     private var overlay: LinearLayout? = null
     private lateinit var title: TextView
@@ -94,9 +97,17 @@ class ScanService : Service() {
     private val steps by lazy { Step.entries.filter { it != Step.NAME || Resources.name(this).isEmpty() } }
     private val done: MutableMap<Step, String> = ConcurrentHashMap()
     private var open: ResourceReader.Screen? = null
+    private var openCovered = false
+    private var lost = false
+    /** What the last ticks saw. The window's text follows only when that stays the same for a while. */
+    private var seen: Triple<ResourceReader.Screen?, Boolean, Boolean> = Triple(null, false, false)
+    private var seenAt = 0L
+    private enum class Sent(val label: String) { SENDING("등록 중"), DONE("✓ 등록 완료"), FAILED("등록 실패") }
+    private var sent: Sent? = null
+    private var sentValues: Map<Resources.Field, Long>? = null
+    private var tries = 0
     @Volatile private var frame: ResourceReader.Box? = null
     @Volatile private var held = false
-    private val peek = ScanPeek()
     /** What the open bonus list has shown so far. */
     private val listed = Collections.synchronizedSet(HashSet<Resources.Field>())
 
@@ -157,6 +168,7 @@ class ScanService : Service() {
 
     private fun tick() {
         val now = SystemClock.elapsedRealtime()
+        var fresh = false
         reader?.acquireLatestImage()?.use { image ->
             val plane = image.planes[0]
             val stride = plane.rowStride / plane.pixelStride
@@ -165,8 +177,16 @@ class ScanService : Service() {
             bitmap.copyPixelsFromBuffer(plane.buffer)
             if (pixels.size != image.width * image.height) pixels = IntArray(image.width * image.height)
             bitmap.getPixels(pixels, 0, image.width, 0, 0, image.width, image.height)
-            val next = ResourceReader.read(ResourceReader.Pixels(image.width, image.height, pixels))
-            if (next != reading) {
+            this.image = ResourceReader.Pixels(image.width, image.height, pixels)
+            fresh = true
+        }
+        val window = frame?.let { ResourceReader.Cover(it, Ui.SLATE, ALPHA.toDouble()) }
+        val moved = window != cover
+        cover = window
+        // A moved window changes what may be read, also when no new picture follows.
+        if (fresh || moved) {
+            val next = image?.let { ResourceReader.read(it, window) }
+            if (next != reading || moved) {
                 reading = next
                 since = now
             }
@@ -174,19 +194,14 @@ class ScanService : Service() {
         // An unchanged screen sends no new frame, so the last reading simply keeps ageing.
         val current = reading
         if (current?.screen != ResourceReader.Screen.BONUS) listed.clear()
-        val wanted = when (current?.screen) {
-            null -> steps.any { it !in done }
-            ResourceReader.Screen.HOME -> Step.NAME in steps && Step.NAME !in done
-            ResourceReader.Screen.BONUS -> steps.any { it.screen == ResourceReader.Screen.BONUS && it !in done } &&
-                !listed.containsAll(MOUNT_FIELDS) && !listed.containsAll(SKILL_FIELDS)
-            else -> true
-        }
-        val box = frame
         // The three tabs at the bottom and the nickname and amounts at the top tell the screens apart.
-        val blind = box != null && reader?.let { box.top < it.height * .25 || box.bottom > it.height * .6 } == true
-        val ready = peek.step(now, since, current, box, wanted && !held, blind)
-        handler.post { show(current?.screen) }
-        if (current == null || !ready) return
+        val blind = current == null && window != null && image?.let { window.box.top < it.h * .25 || window.box.bottom > it.h * .6 } == true
+        handler.post { look(current?.screen, current?.covered == true, blind) }
+        // Until its place is known, a number under the window could be misread.
+        if (current == null || held || window == null) return
+        // What is still missing may only be on its way. Zero has to stay a little longer than a number.
+        val settle = if (current.complete && current.values.values.none { it == 0L }) 400 else 1200
+        if (now - since < settle) return
         val step = Step.entries.first { it.screen == current.screen }
         if (current.screen == ResourceReader.Screen.BONUS) readBonus(now)
         else if (current.screen == ResourceReader.Screen.HOME) readName(now)
@@ -197,18 +212,55 @@ class ScanService : Service() {
             if (current.values.isEmpty()) return
             val found = Resources.convert(current.values)
             Resources.add(this, found)
+            // The price of an egg hardly changes. The last known one will do when the window covers it.
+            if (!current.complete && current.covered && Resources.Field.EGG_COST !in Resources.values(this)) return
             mark(step, String.format(Locale.US, "%,d", found.values.first()))
         }
     }
 
     private fun mark(step: Step, text: String) = handler.post {
         done[step] = text
-        show(open)
+        show()
+        register()
+    }
+
+    /** With every step done the numbers go to the table by themselves, and again when one changes later. */
+    private fun register() {
+        if (destroyed || steps.any { it !in done } || Resources.values(this) == sentValues) return
+        tries = 0
+        handler.removeCallbacks(send)
+        // Items may still be getting selected in a merge list.
+        handler.postDelayed(send, 1500)
+    }
+
+    private val send = Runnable { send() }
+
+    private fun send() {
+        if (destroyed || sent == Sent.SENDING) return
+        val values = Resources.values(this)
+        val app = applicationContext
+        sent = Sent.SENDING
+        show()
+        Thread {
+            var message = ""
+            val fine = Resources.upload(app) { message = it }
+            handler.post {
+                // The first result is shown. Repeated failures stay visible in the title.
+                if (message.isNotEmpty() && (fine || tries == 0)) Toast.makeText(app, message, Toast.LENGTH_LONG).show()
+                if (destroyed) return@post
+                sent = if (fine) Sent.DONE else Sent.FAILED
+                if (fine) {
+                    sentValues = values
+                    register()
+                } else if (++tries < 3) handler.postDelayed(send, 10_000)
+                show()
+            }
+        }.start()
     }
 
     /** Text recognition for the few places that need it. It runs on the phone. Two equal results in a row count. */
     private fun <T : Any> recognize(now: Long, picture: Bitmap, parse: (List<Text.Line>) -> T?, use: (T) -> Unit) {
-        nextText = now + 600
+        nextText = now + 350
         recognizing = true
         val recognizer = korean ?: TextRecognition.getClient(KoreanTextRecognizerOptions.Builder().build()).also { korean = it }
         recognizer.process(InputImage.fromBitmap(picture, 0)).addOnCompleteListener(RosterScanner.worker) { task ->
@@ -222,8 +274,11 @@ class ScanService : Service() {
 
     private fun readBonus(now: Long) {
         val source = buffer
+        // Everything this list has was read.
+        if (listed.containsAll(MOUNT_FIELDS) || listed.containsAll(SKILL_FIELDS)) return
         if (recognizing || now < nextText || source == null) return
-        recognize(now, source.copy(Bitmap.Config.ARGB_8888, false), { Resources.bonuses(rows(it)).ifEmpty { null } }) { found ->
+        val window = cover?.box
+        recognize(now, source.copy(Bitmap.Config.ARGB_8888, false), { Resources.bonuses(rows(it, window)).ifEmpty { null } }) { found ->
             Resources.add(this, found)
             listed.addAll(found.keys)
             val all = Resources.values(this)
@@ -237,11 +292,16 @@ class ScanService : Service() {
         }
     }
 
-    /** A label and its percentage can come back as separate lines, so lines at one height are joined. */
-    private fun rows(lines: List<Text.Line>): List<String> {
+    /**
+     * A label and its percentage can come back as separate lines, so lines at one height are joined.
+     * Whatever touches the progress window is its own text or may be cut off, so it does not count.
+     */
+    private fun rows(lines: List<Text.Line>, window: ResourceReader.Box?): List<String> {
+        val gap = (image?.w ?: 0) / 50
         val rows = ArrayList<ArrayList<Pair<android.graphics.Rect, String>>>()
         for (line in lines) {
             val box = line.boundingBox ?: continue
+            if (window?.touches(ResourceReader.Box(box.left - gap, box.top - gap, box.right + gap, box.bottom + gap)) == true) continue
             val row = rows.firstOrNull { kotlin.math.abs(it[0].first.centerY() - box.centerY()) < box.height() * .5 }
                 ?: ArrayList<Pair<android.graphics.Rect, String>>().also { rows.add(it) }
             row.add(box to line.text)
@@ -251,9 +311,9 @@ class ScanService : Service() {
 
     private fun readName(now: Long) {
         val source = buffer
-        val image = reader
-        if (Step.NAME !in steps || Step.NAME in done || recognizing || now < nextText || source == null || image == null) return
-        val box = ResourceReader.name(ResourceReader.Pixels(image.width, image.height, pixels)) ?: return
+        val image = image
+        if (reading?.covered == true || Step.NAME !in steps || Step.NAME in done || recognizing || now < nextText || source == null || image == null) return
+        val box = ResourceReader.name(image) ?: return
         val part = Bitmap.createBitmap(source, box.left, box.top, box.right - box.left, box.bottom - box.top)
         // Small letters are read far better when enlarged.
         val large = Bitmap.createScaledBitmap(part, part.width * 3, part.height * 3, true)
@@ -264,6 +324,9 @@ class ScanService : Service() {
         }
     }
 
+    /** A sign from another font would otherwise make its line higher, and the whole window with it. */
+    private fun steady(view: TextView) { if (Build.VERSION.SDK_INT >= 28) view.isFallbackLineSpacing = false }
+
     private fun showOverlay() {
         val c = this
         val box = LinearLayout(c).apply {
@@ -271,7 +334,7 @@ class ScanService : Service() {
             background = Ui.panel(c, Ui.SLATE, 12f, 2f)
             setPadding(Ui.dp(c, 8f), Ui.dp(c, 6f), Ui.dp(c, 8f), Ui.dp(c, 8f))
         }
-        title = OutlineText(c).apply { textSize = 14f; gravity = Gravity.CENTER; setPadding(0, Ui.dp(c, 4f), 0, Ui.dp(c, 4f)) }
+        title = OutlineText(c).apply { setSingleLine(); steady(this); textSize = 14f; gravity = Gravity.CENTER; setPadding(0, Ui.dp(c, 4f), 0, Ui.dp(c, 4f)) }
         val part = { LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f) }
         val head = LinearLayout(c).apply { gravity = Gravity.CENTER_VERTICAL }
         head.addView(title, part())
@@ -288,6 +351,7 @@ class ScanService : Service() {
             orientation = LinearLayout.VERTICAL
             for (step in column) addView(Ui.text(c, "", 11f, -1).also {
                 it.setSingleLine()
+                steady(it)
                 it.ellipsize = TextUtils.TruncateAt.END
                 rows[step] = it
             }, Ui.row(top = Ui.dp(c, 1f)))
@@ -295,34 +359,49 @@ class ScanService : Service() {
         box.addView(lists, Ui.row())
         val params = WindowManager.LayoutParams((resources.displayMetrics.widthPixels * WIDTH).toInt(), WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT)
-        params.alpha = .92f
+        params.alpha = ALPHA
         OverlayOptions.draggable(box, box, params, windows, "scanMiddle")
         windows.addView(box, params)
         overlay = box
-        show(null)
+        show()
     }
 
-    private fun show(screen: ResourceReader.Screen?) {
+    /** Runs with every tick. A screen that is only passing by does not change the window. */
+    private fun look(screen: ResourceReader.Screen?, covered: Boolean, blind: Boolean) {
         val box = overlay ?: return
         val at = IntArray(2).also(box::getLocationOnScreen)
         frame = if (box.width > 0) ResourceReader.Box(at[0], at[1], at[0] + box.width, at[1] + box.height) else null
         held = box.tag == OverlayOptions.HELD
-        // It stays where the user put it, and only disappears while something under it is read.
-        val visible = if (peek.hidden) View.INVISIBLE else View.VISIBLE
-        if (box.visibility != visible) box.visibility = visible
+        val now = SystemClock.elapsedRealtime()
+        val next = Triple(screen, covered, blind)
+        if (next != seen) {
+            seen = next
+            seenAt = now
+        }
+        if (now - seenAt < if (screen == null) 2000 else 500) return
+        if (open == screen && openCovered == covered && lost == blind) return
         open = screen
-        val head = "재화 스캔 ${done.size}/${steps.size}"
+        openCovered = covered
+        lost = blind
+        show()
+    }
+
+    /** Only text ever changes here. The window stays visible, in its place and at its size. */
+    private fun show() {
+        if (overlay == null) return
+        val head = sent?.label ?: if (lost) "창을 가운데로" else "재화 스캔 ${done.size}/${steps.size}"
         if (title.text.toString() != head) title.text = head
         for ((one, view) in rows) {
             val value = done[one]
             val text = when {
+                one.screen == open && openCovered && value == null -> "▸ ${one.label} · 창 옮기기"
                 value != null -> "✓ ${one.label} $value"
-                one.screen == screen -> "▸ ${one.label} · ${one.hint}"
+                one.screen == open -> "▸ ${one.label} · ${one.hint}"
                 else -> "· ${one.label}"
             }
             if (view.text.toString() != text) {
                 view.text = text
-                view.setTextColor(if (value != null) 0xff8df0a4.toInt() else if (one.screen == screen) Ui.GOLD else -1)
+                view.setTextColor(if (value != null) 0xff8df0a4.toInt() else if (one.screen == open) Ui.GOLD else -1)
             }
         }
     }
@@ -330,6 +409,7 @@ class ScanService : Service() {
     override fun onDestroy() {
         destroyed = true
         running = false
+        handler.removeCallbacks(send)
         overlay?.let { runCatching { windows.removeView(it) } }
         overlay = null
         if (done.isNotEmpty()) {
