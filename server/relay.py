@@ -7,6 +7,7 @@ from collections import deque
 from dataclasses import dataclass, field
 
 from .models import Config, Metrics, OWN_GUILD, now, uid
+from .resources import war_start
 from .survey import Survey
 
 HEALTH_MS = 420
@@ -118,6 +119,10 @@ class Relay:
 
     def new_war(self, guilds, auto=False):
         at = now()
+        # An order given since day 1 is meant for the war whose first score arrives only now.
+        order, first = None, war_start(at)
+        if auto and self.score["at"] < first and self.command and self.command["at"] >= first:
+            order = self.command
         if self.war:
             self.db.enqueue("UPDATE wars SET end=? WHERE war=?", at, self.war)
         self.survey.release("전쟁이 변경되어 조사를 중지했습니다")
@@ -128,7 +133,8 @@ class Relay:
         self.history.clear()
         self.votes.clear()
         self.events.clear()
-        self.score = self.command = self.pending = None
+        self.score = self.pending = None
+        self.command = order
         self.last_seen = self.saved_seen = 0
         self.guard = auto
         for p in self.peers:
@@ -138,6 +144,8 @@ class Relay:
         self.db.enqueue(
             "INSERT INTO wars(war,guilds,start) VALUES(?,?,?)", self.war, json.dumps(guilds), at
         )
+        if order:
+            self.db.enqueue("UPDATE wars SET command=? WHERE war=?", json.dumps(order), self.war)
         self.publish()
 
     def change_config(self, config):
@@ -343,7 +351,12 @@ class Relay:
         previous = self.score
         current = (previous["left"], previous["right"]) if previous else None
         changed = pair != current
-        if previous and changed:
+        if previous and changed and previous["at"] < war_start(at):
+            # The saved score last moved before this week's war, so it belongs to the previous one.
+            # Someone who starts late may already see a large score, higher or lower than the old one.
+            if not self.confirm(p, pair, at, True):
+                return "새 전쟁 교차 확인 중"
+        elif previous and changed:
             delta = (s.left - current[0], s.right - current[1])
             if min(delta) < 0:
                 reset = (
