@@ -67,7 +67,7 @@ try {
     Adb uninstall $App | Out-Null
     Adb install -r 'C:\forge-war-build\app\build\outputs\apk\debug\app-debug.apk'
     Adb install -r 'C:\forge-war-build\app\build\outputs\apk\androidTest\debug\app-debug-androidTest.apk'
-    Adb shell am instrument -w -e class "$App.RosterScannerTest" "$App.test/androidx.test.runner.AndroidJUnitRunner"
+    Adb shell am instrument -w -e class "$App.RosterScannerTest,$App.RankTest" "$App.test/androidx.test.runner.AndroidJUnitRunner"
     Adb shell appops set $App SYSTEM_ALERT_WINDOW allow
     Adb shell appops set $App PROJECT_MEDIA allow
     Adb shell settings put secure immersive_mode_confirmations confirmed | Out-Null
@@ -88,7 +88,7 @@ try {
         Start-Sleep 7
         Shot "tab$Tab"
     }
-    if (Tap '움직이는 사용법 보기') { Start-Sleep 7; Shot 'guide'; Adb shell input keyevent BACK | Out-Null; Start-Sleep 1 }
+    if (Tap '사용법') { Start-Sleep 7; Shot 'guide'; Adb shell input keyevent BACK | Out-Null; Start-Sleep 1 }
     if ($Frames) {
         Adb shell am start -n "$App/.MainActivity" --ei tab 1 | Out-Null
         Start-Sleep 1
@@ -114,7 +114,7 @@ try {
         foreach ($Box in $Boxes) {
             $N = 1..4 | ForEach-Object { [int]$Box.Groups[$_].Value }
             Write-Host "overlay $N"
-            if ($N[2] - $N[0] -lt 500) { Adb shell input tap ([int](($N[0] + $N[2]) / 2)) ($N[3] - 79) | Out-Null; break }
+            if ($N[2] - $N[0] -in 500..700) { Adb shell input tap ($N[2] - 95) ($N[1] + 63) | Out-Null; break }
         }
         Start-Sleep 4
         Start-Sleep 8

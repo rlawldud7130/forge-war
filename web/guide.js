@@ -442,58 +442,20 @@
     g.restore();
   }
   const SCAN = ['닉네임', '스킬', '펫', '기술 트리', '탈것 소환', '펫 합성', '탈것 합성', '추가 탈것', '추가 알', '스킬 소환'];
-  /** The app's own progress window. Over a bonus list it shrinks and waits at the top. */
-  function checklist(count, top) {
-    const x = X + PW - 62,
-      y = top ? Y + 4 : Y + 112,
-      from = top ? 7 : 0,
-      names = SCAN.slice(from);
-    box(x, y, 60, top ? 47 : 134, 6, '#3d4c63f2', 1.8);
-    text(`재화 스캔 ${count}/${SCAN.length}`, x + 30, y + 8.5, 7.8, '#fff', 'center', 1.8);
-    names.forEach((name, i) =>
-      text((i + from < count ? '✓ ' : '· ') + name, x + 6, y + 19.5 + i * 9.6, 7.6, i + from < count ? '#8df0a4' : '#fff', 'left'),
+  /** The app's own progress window. It waits at the top right, clear of the nickname and the amounts. */
+  function checklist(count) {
+    const w = PW * 0.54,
+      x = X + PW - w - 2,
+      y = Y + 3;
+    box(x, y, w, 67, 6, '#3d4c63f2', 1.8);
+    text(`재화 스캔 ${count}/${SCAN.length}`, x + 31, y + 11, 8.2, '#fff', 'center', 1.8);
+    button('끝내기', x + w - 34, y + 3, 31, 15, BLUE, 0, 7.6);
+    SCAN.forEach((name, i) =>
+      text((i < count ? '✓ ' : '· ') + name, x + 5 + (i % 2) * 46, y + 25 + Math.floor(i / 2) * 9, 7.6, i < count ? '#8df0a4' : '#fff', 'left'),
     );
-    if (!top) button('끝내기', x + 6, y + 114, 48, 16, BLUE, 0, 8);
   }
   const mark = (x, y, w, h, p) => p > 0.3 && p < 0.85 && box(X + x, Y + y, w, h, 6, null, 3, GOLD);
 
-  function table(rows, columns, options = {}) {
-    app('재화표', 2, () => {
-      const x = X + 8,
-        y = Y + 78;
-      box(x, y, PW - 16, 172, 9, '#fff');
-      g.save();
-      g.beginPath();
-      g.roundRect(x + 1.2, y + 1.2, PW - 18.4, 169.6, 8);
-      g.clip();
-      g.fillStyle = SLATE;
-      g.fillRect(x, y, PW - 16, 30);
-      text('닉네임', x + 8, y + 16, 11, '#fff', 'left');
-      let cx = x + 58;
-      for (const c of columns) {
-        const w = c.w * (c.gone ? 1 - c.gone : 1);
-        g.globalAlpha = c.gone ? 1 - c.gone : 1;
-        text(c.name, cx + w / 2 - (options.drop ? 6 : 0), y + 16, 11, c.on ? GOLD : '#fff');
-        if (options.drop && w > 30) {
-          box(cx + w - 15, y + 9, 13, 13, 7, RED, 1.5);
-          text('✕', cx + w - 8.5, y + 16, 8, '#fff');
-        }
-        rows.forEach((r, i) => text(r[c.key], cx + w / 2, y + 47 + (r.at ?? i) * 28, 11));
-        g.globalAlpha = 1;
-        cx += w;
-      }
-      rows.forEach((r, i) => {
-        const ry = y + 47 + (r.at ?? i) * 28;
-        text(r.name, x + 8, ry, 11, r.me ? '#0067ad' : INK, 'left');
-      });
-      for (let i = 1; i < 5; i++) {
-        g.fillStyle = '#d9dee5';
-        g.fillRect(x + 2, y + 32 + i * 28, PW - 20, 1.5);
-      }
-      g.restore();
-      if (options.over) options.over(x, y);
-    });
-  }
   function orders(x, y, press) {
     box(x, y, 156, 48, 8, '#111827ee', 2);
     text('간부 지시', x + 8, y + 10, 10, '#fff', 'left');
@@ -527,18 +489,6 @@
     text(comma(b), X + PW - 22, y + 57, 12, '#b3141f', 'right');
     g.globalAlpha = 1;
   }
-
-  const PEOPLE = [
-    { name: 'NDD', points: '600k', ticket: '26.1k', egg: '7', me: true },
-    { name: '망치왕', points: '413k', ticket: '41.0k', egg: '210' },
-    { name: '대장장이', points: '618k', ticket: '8.0k', egg: '1.2k' },
-    { name: '불꽃', points: '159k', ticket: '12.5k', egg: '40' },
-  ];
-  const HEADS = [
-    { key: 'points', name: '합계', w: 34 },
-    { key: 'ticket', name: '티켓', w: 34 },
-    { key: 'egg', name: '껍질', w: 34 },
-  ];
 
   const topics = [
     {
@@ -648,7 +598,7 @@
     },
     {
       name: '재화 스캔',
-      note: '점수 송신과 동시에 쓸 수 없습니다. 읽은 숫자와 닉네임은 앱에서 고칠 수 있습니다.',
+      note: '점수 송신과 동시에 쓸 수 없습니다. 읽은 숫자와 닉네임은 앱에서 고칠 수 있습니다. 소환 레벨이 최대인데 별이 3개보다 적으면 앱에 승천 대기로 나옵니다.',
       steps: [
         ['재화 스캔에서 스캔 시작을 누르고 화면 공유를 허용합니다.', (p) => {
           const t = tap(p, 214, 124);
@@ -673,7 +623,7 @@
             checklist(p > 0.6 ? 1 : 0);
           });
         }],
-        ['스킬, 펫, 기술 트리, 탈것 소환 화면을 한 번씩 엽니다. 읽으면 ✓가 붙습니다.', (p) => {
+        ['스킬, 펫, 기술 트리, 탈것 소환 화면을 한 번씩 엽니다. 읽으면 ✓가 붙고, 소환 레벨과 별도 함께 읽습니다.', (p) => {
           const i = Math.min(3, Math.floor(p * 4)),
             q = p * 4 - i;
           phone(() => {
@@ -694,18 +644,18 @@
           });
           if (p < 0.7) finger(X + 26 + (i % 5) * 31.5, Y + 152 + Math.floor(i / 5) * 32, 0.6);
         }],
-        ['기술 트리에서 힘, 그리고 스킬, 펫 & 기술의 총 보너스를 아래로 내립니다. 진행 창은 저절로 위로 비켜납니다.', (p) => {
+        ['기술 트리에서 힘, 그리고 스킬, 펫 & 기술의 총 보너스를 아래로 내립니다.', (p) => {
           const i = p < 0.5 ? 0 : 1,
             q = p * 2 - i,
             go = part(q, 0.1, 0.6);
           phone(() => {
             bonuses(i, go);
-            checklist((i ? 8 : 7) + (q > 0.75 ? i + 1 : 0), true);
+            checklist((i ? 8 : 7) + (q > 0.75 ? i + 1 : 0));
           });
           if (q < 0.65) finger(X + 52, mix(Y + 230, Y + 130, go), 0.7);
         }],
         ['끝내기를 누르면 읽은 숫자가 재화표에 자동으로 저장됩니다. 전에 올린 숫자는 새 숫자로 바뀝니다.', (p) => {
-          const t = tap(p, X + PW - 32, Y + 236, 0.02, 0.24);
+          const t = tap(p, X + PW - 20, Y + 14, 0.02, 0.24);
           phone(() => {
             if (!t.done) {
               home();
@@ -730,33 +680,6 @@
               if (pop) text('재화표에 저장했습니다', X + PW / 2, Y + 240 + (1 - pop) * 14, 13, '#fff', 'center', 3);
             });
           });
-          t.draw();
-        }],
-      ],
-    },
-    {
-      name: '재화표',
-      note: '닉네임은 처음 등록한 기기에서만 고칠 수 있습니다. 휴대폰을 바꿨다면 간부에게 잠금 해제를 부탁하세요.',
-      steps: [
-        ['재화표 탭에서 모두의 재화와 일차별 점수를 봅니다. 열 이름을 누르면 정렬됩니다.', (p) => {
-          const t = tap(p, X + 83, Y + 100),
-            m = part(p, 0.47, 0.72),
-            to = [1, 2, 0, 3];
-          phone(() => table(PEOPLE.map((r, i) => ({ ...r, at: mix(i, to[i], m) })), HEADS.map((c, i) => ({ ...c, on: i === 0 && t.done }))));
-          t.draw();
-        }],
-        ['간부로 로그인하면 열 이름 옆 ✕로 열을 삭제할 수 있습니다. 되돌릴 수도 있습니다.', (p) => {
-          const t = tap(p, X + 160, Y + 98),
-            gone = part(p, 0.5, 0.72),
-            order = [PEOPLE[2], PEOPLE[0], PEOPLE[1], PEOPLE[3]];
-          phone(() => table(order, HEADS.map((c, i) => (i === 2 ? { ...c, gone } : c)), {
-            drop: true,
-            over: (x, y) => {
-              if (gone < 1) return;
-              box(x + 14, y + 186, 132, 22, 11, '#ffe9a8', 2);
-              text('껍질 되돌리기', x + 80, y + 197.5, 11.5);
-            },
-          }));
           t.draw();
         }],
       ],

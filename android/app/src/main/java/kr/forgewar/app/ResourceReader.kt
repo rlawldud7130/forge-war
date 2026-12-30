@@ -18,7 +18,13 @@ internal object ResourceReader {
     enum class Screen { SKILL, PET, TECH, MOUNT, PET_MERGE, MOUNT_MERGE, BONUS, HOME }
 
     /** [values] is empty when the screen is open but the number on it cannot be used yet. */
-    data class Reading(val screen: Screen, val values: Map<String, Long>)
+    data class Reading(val screen: Screen, val values: Map<String, Long>, val rank: Rank? = null)
+
+    /** Summon level and ascension stars beside a summon button. The game shows no number at the highest level, so [level] is null there. */
+    data class Rank(val level: Int?, val stars: Int) {
+        /** Levels end at 100. The third ascension raises that to 150 and is the last one. */
+        val waiting get() = stars < 3 && (level == null || level >= 100)
+    }
 
     private fun r(c: Int) = c shr 16 and 255
     private fun g(c: Int) = c shr 8 and 255
@@ -67,19 +73,21 @@ internal object ResourceReader {
             fun amount(at: IntRange?) = at?.let { number(p, p.x(.10), p.x(.2278), it) }
             return when (on[0]) {
                 0 -> {
-                    val cost = runs(p, p.x(.36), y - p.size(.45), y, p.size(.11), ::button).lastOrNull()?.let { cost(p, it, .345, .655) }
+                    val at = runs(p, p.x(.36), y - p.size(.45), y, p.size(.11), ::button).lastOrNull()
+                    val cost = at?.let { cost(p, it, .345, .655) }
                     val have = amount(first)
                     // The button sells one or five at a time. The table keeps the price of one.
                     Reading(Screen.SKILL, if (have != null && cost != null)
-                        mapOf("skillTicket" to have, "skillCost" to cost.first, "skillCount" to cost.second) else emptyMap())
+                        mapOf("skillTicket" to have, "skillCost" to cost.first, "skillCount" to cost.second) else emptyMap(), at?.let { rank(p, it) })
                 }
                 1 -> {
                     val values = LinkedHashMap<String, Long>()
                     amount(first)?.let { values["eggShell"] = it }
                     // The summon button sits between the pets and the nests, well above the tabs.
-                    runs(p, p.x(.36), y - p.size(.9), y - p.size(.4), p.size(.11), ::button).lastOrNull()?.let { cost(p, it, .345, .655) }
+                    val at = runs(p, p.x(.36), y - p.size(.9), y - p.size(.4), p.size(.11), ::button).lastOrNull()
+                    at?.let { cost(p, it, .345, .655) }
                         ?.let { values["eggCost"] = it.first; values["eggCount"] = it.second }
-                    Reading(Screen.PET, if ("eggShell" in values) values else emptyMap())
+                    Reading(Screen.PET, if ("eggShell" in values) values else emptyMap(), at?.let { rank(p, it) })
                 }
                 else -> Reading(Screen.TECH, amount(pills.getOrNull(1))?.let { mapOf("greenPotion" to it) }.orEmpty())
             }
@@ -93,12 +101,38 @@ internal object ResourceReader {
     private fun mount(p: Pixels): Reading? {
         val panel = runs(p, p.x(.0556), 0, p.h, p.size(.9), ::white).firstOrNull() ?: return null
         // Dimmed surroundings tell the popup from an ordinary white page.
-        if (panel.first < 20 || dark(p, p.x(.0556), panel.first - p.size(.02)) == null || !white(p[p.x(.944), panel.first + p.size(.05)])) return null
+        if (panel.first < 20 || dark(p, p.x(.0556), panel.first - p.size(.02)) == null ||
+            (1..8).none { white(p[p.x(.944), panel.first + panel.count() * it / 9]) }) return null
         val pill = pills(p, p.x(.574), panel.first, panel.first + p.size(.45)).firstOrNull() ?: return null
         val have = number(p, p.x(.455), p.x(.574), pill)
-        val cost = runs(p, p.x(.36), pill.last, panel.last, p.size(.11), ::button).lastOrNull()?.let { cost(p, it, .35, .665) }
+        val at = runs(p, p.x(.36), pill.last, panel.last, p.size(.11), ::button).lastOrNull()
+        val cost = at?.let { cost(p, it, .35, .665) }
         return Reading(Screen.MOUNT, if (have != null && cost != null)
-            mapOf("mountKey" to have, "mountCost" to cost.first, "mountCount" to cost.second) else emptyMap())
+            mapOf("mountKey" to have, "mountCost" to cost.first, "mountCount" to cost.second) else emptyMap(), at?.let { rank(p, it) })
+    }
+
+    /** `Lv. 78`, a progress bar and the stars stand in one column to the right of the button [at]. */
+    private fun rank(p: Pixels, at: IntRange): Rank? {
+        val rows = at.first + p.size(.064)..at.first + p.size(.089)
+        if (at.first + p.size(.165) >= p.h) return null
+        val text = glyphs(p, p.x(.725), p.x(.85), rows, Ink.BLACK)
+        if (text.isEmpty()) return null
+        // The word for the highest level replaces the number, and the bar below it is gone.
+        val bar = (0..8).any { !white(p[p.x(.75 + it * .0075), at.first + p.size(.115)]) }
+        val level = if (bar) tail(text)?.toInt()?.takeIf { it in 1..150 } ?: return null else null
+        var left = p.w
+        var right = -1
+        for (y in at.first + p.size(.125)..at.first + p.size(.155)) for (x in p.x(.735)..p.x(.86)) {
+            val c = p[x, y]
+            if (r(c) < 220 || g(c) !in 140..225 || b(c) > 90) continue
+            left = min(left, x)
+            right = max(right, x)
+        }
+        if (right < 0) return Rank(level, 0)
+        // Neighbouring stars overlap, so their number follows from the width of the row.
+        val count = ((right - left + 1).toDouble() / p.w - .0222) / .0144 + 1
+        val stars = Math.round(count).toInt()
+        return if (stars in 1..3 && abs(count - stars) <= .35) Rank(level, stars) else null
     }
 
     private fun dark(p: Pixels, x: Int, y: Int): Int? = p[x, y.coerceAtLeast(0)].takeIf { max(r(it), max(g(it), b(it))) <= 110 }

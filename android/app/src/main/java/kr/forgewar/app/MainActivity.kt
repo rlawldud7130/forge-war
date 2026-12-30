@@ -303,7 +303,7 @@ class MainActivity : Activity() {
             for(one in views) card.addView(one,Ui.row(top=gap))
             box.addView(card,Ui.row(top=if(box.childCount==0) 0 else dp(12f)))
         }
-        section("도움말",Ui.button(this,"움직이는 사용법 보기") { showGuide() })
+        section("도움말",Ui.button(this,"사용법") { showGuide() })
         val officer=GuildSession.commands(prefs.getString("role",null))
         section("간부",Ui.button(this,if(officer) "간부 로그아웃" else "간부 로그인",if(officer) Ui.RED else Ui.BLUE) {
             if(officer) session("간부에서 로그아웃했습니다.") { GuildSession.leaveOfficer(this) } else officerLogin()
