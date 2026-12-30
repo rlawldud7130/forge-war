@@ -36,7 +36,6 @@ struct RelayState: Decodable {
     let guilds: [String]
     let score: RelayScore?
     let command: RelayCommand?
-    let teamOnline: Int
     let active: Int
     let live: Bool
     let lastSeen: Int64?

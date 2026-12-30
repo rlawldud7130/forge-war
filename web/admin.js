@@ -102,7 +102,6 @@
       $('adminIdentity').textContent = '관리';
       $('aActive').textContent = num(s.active || 0);
       $('aTotal').textContent = num(s.total || 0);
-      $('aTeamOnline').textContent = num(s.teamOnline || 0);
       const sys = d.system || {};
       $('aCpu').textContent = Math.round(sys.cpu || 0) + '%';
       $('aRam').textContent = Math.round(sys.ram || 0) + '%';

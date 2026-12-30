@@ -1136,8 +1136,6 @@ td {
 /* Head count. Also sized for Android pop-up windows. */
 .people {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 7px;
   margin-top: 7px;
 }
 .people > div {
@@ -1156,9 +1154,6 @@ td {
 .people strong {
   font: 650 clamp(15px, 5vw, 20px)/1.1 var(--mono);
   white-space: nowrap;
-}
-.people-us strong {
-  color: var(--blue);
 }
 .people-them strong {
   color: var(--red);
@@ -1354,9 +1349,6 @@ td {
   font-size: 9px;
   margin-top: 1px;
 }
-.compact .people {
-  grid-template-columns: minmax(0, 4fr) minmax(0, 6fr);
-}
 .people span {
   min-width: 0;
   overflow: hidden;
@@ -1433,7 +1425,6 @@ td {
 .dashboard .war-bar[data-lead='them'] { background: #692d3a; }
 .dashboard .war-bar .score-number { color: #f5f8fc; text-shadow: 0 1px 4px #000; }
 .dashboard .gap { background: #0b111b; border: 1px solid #526175; }
-.dashboard .people-us { border-left: 3px solid var(--blue); }
 .dashboard .people-them { border-left: 3px solid var(--red); }
 .dashboard .people span small { color: #a1afbd; }
 .dashboard .connection-error { background: #311820; padding: 2px 5px; border-radius: 4px; }
@@ -1572,7 +1563,6 @@ body.oled {
 .oled .dashboard .gap::before { color: #b5b5b5; }
 .oled .dashboard .gap[data-lead='us'] { color: var(--blue); }
 .oled .dashboard .gap[data-lead='them'] { color: var(--red); }
-.oled .dashboard .people .people-us { background: #082428; border-left-color: var(--blue); }
 .oled .dashboard .people .people-them { background: #290f14; border-left-color: var(--red); }
 .oled .dashboard .people span { color: #f1f1f1; }
 .oled .dashboard .people span small { color: #aaa; }

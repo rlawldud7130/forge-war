@@ -351,7 +351,7 @@ def test_external_web_origin(tmp_path):
             assert ws_login(sock, token)["role"] == "member"
 
 
-def test_live_logins_deduplicate_connections_and_remove_pip(tmp_path):
+def test_logout_closes_sockets_and_team_count_is_gone(tmp_path):
     app = create_app(params(tmp_path))
     relay = app.state.relay
     with TestClient(app) as c:
@@ -360,19 +360,15 @@ def test_live_logins_deduplicate_connections_and_remove_pip(tmp_path):
             return c.post("/api/login", json={"code": params(tmp_path).code}).json()["token"]
 
         a, b = login(), login()
-        assert relay.state()["teamOnline"] == 2
         with settled_websocket(c, "/ws") as first, settled_websocket(c, "/ws") as other:
             for ws in [first, other]:
                 ws.send_json(dict(type="auth", token=a, rx=True))
                 assert ws.receive_json()["config"]["markers"] == []
-                assert ws.receive_json()["teamOnline"] == 2
+                assert "teamOnline" not in ws.receive_json()
             assert c.post("/api/logout", headers={"Authorization": "Bearer " + b}).is_success
-            assert relay.state()["teamOnline"] == 1
             assert "video" not in relay.state()
-        assert relay.state()["teamOnline"] == 0
-        relay.touch_login("idle")
-        assert relay.state(now() + 17000)["teamOnline"] == 0
         page = c.get("/").text
+        assert "teamOnline" not in page and "아군 온라인" not in page
         assert "pipBtn" not in page and "<input" not in page and "authForm" not in page
         assert c.post("/api/video/offer", json={}).status_code == 404
         assert Config(markers=[dict(x=0.1, y=0.2, color="#ffffff", tolerance=25)]).markers == []
@@ -388,7 +384,7 @@ def test_guest_access_and_officer_labels(tmp_path):
         a, b = (c.post("/api/guest", json={}).json() for _ in range(2))
         assert a["role"] == b["role"] == "member" and a["token"] != b["token"]
         me = c.get("/api/me", headers=bearer(a)).json()
-        assert me["teamOnline"] == 2 and me["name"].startswith("길드원 ")
+        assert "teamOnline" not in me and me["name"].startswith("길드원 ")
         assert c.get("/api/admin", headers=bearer(a)).status_code == 403
         assert (
             c.post("/api/admin/officer", headers=bearer(a), json={"label": "x"}).status_code == 403

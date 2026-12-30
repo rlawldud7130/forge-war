@@ -47,7 +47,6 @@
   function setConn(ok, text) {
     if (!ok) {
       $('activeCount').textContent = '—';
-      $('teamOnline').textContent = '—';
     }
     const c = document.querySelector('.connection'),
       lost = document.querySelector('.connection-error');
@@ -221,7 +220,6 @@
     }
     lastWar = s.war;
     $('activeCount').textContent = number(s.active || 0);
-    $('teamOnline').textContent = Number.isInteger(s.teamOnline) ? number(s.teamOnline) : '—';
     const scoreKey = s.score ? (s.score.id ?? s.score.at ?? '') : '';
     if (!s.score) {
       cachedEndToEndId = '';

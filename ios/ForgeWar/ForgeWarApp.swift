@@ -84,7 +84,6 @@ struct ContentView: View {
                     .padding(14).background(surface, in: RoundedRectangle(cornerRadius:12))
                 }
                 HStack(spacing: 10) {
-                    metric("아군 온라인", model.state.map { String($0.teamOnline) } ?? "—", allyBlue)
                     metric("적 온라인", model.state.flatMap { $0.online }.map { "\($0.online)/\($0.total)" } ?? "—", enemyRed)
                 }
                 VStack(alignment:.leading,spacing:12) {

@@ -420,7 +420,6 @@ class BridgeService : Service() {
                 o.optJSONArray("guilds")?.let { if(it.length()>=2) guilds=listOf(it.optString(0),it.optString(1)) }
                 prefs.edit()
                     .putInt("active",o.optInt("active"))
-                    .putInt("teamOnline",o.optInt("teamOnline",-1))
                     .putLong("delay",score?.optLong("delayMs") ?: 0)
                     .apply()
                 refreshBoard()

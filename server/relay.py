@@ -83,7 +83,6 @@ class Relay:
         self.score = self.command = self.pending = self.last_signature = None
         self.votes = {}
         self.events = {}
-        self.idle_logins = {}
         self.last_switch = None
         self.last_order = 0
         self.guard = False
@@ -182,21 +181,6 @@ class Relay:
         )
         return len(tx), len(ok), sum(p.rx for p in self.peers), best.name if best else None
 
-    def touch_login(self, token_hash):
-        # Login screen transitions, the admin page and a foreground app without an overlay.
-        if not any(p.token_hash == token_hash for p in self.peers):
-            self.idle_logins[token_hash] = now() + 16000
-
-    def team_online(self, at):
-        expired = [key for key, until in self.idle_logins.items() if until <= at]
-        for key in expired:
-            del self.idle_logins[key]
-        # Nicknames are optional and may repeat. One login can have multiple sockets.
-        return len(
-            self.idle_logins.keys()
-            | {p.token_hash for p in self.peers if p.expires > at and at - p.last_msg <= 16000}
-        )
-
     def state(self, at=None):
         at = at or now()
         total, active, rx, primary = self.status(at)
@@ -213,7 +197,6 @@ class Relay:
             primary=primary,
             live=bool(active),
             lastSeen=self.last_seen or None,
-            teamOnline=self.team_online(at),
             online=self.survey.latest,
             surveying=bool(self.survey.owner),
         )
@@ -237,7 +220,7 @@ class Relay:
 
     def publish(self, force=True, urgent=False):
         s = self.state()
-        key = (s["total"], s["active"], s["receivers"], s["primary"], s["teamOnline"])
+        key = (s["total"], s["active"], s["receivers"], s["primary"])
         if not force and self.last_signature == key:
             return
         self.last_signature = key

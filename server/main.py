@@ -213,7 +213,6 @@ def create_app(settings=None):
         if not limiter.allow(("auth", ip), 120):
             raise HTTPException(429, "로그인 시도가 잦습니다. 잠시 후 다시 시도하세요")
         session = await db.authenticate(data)
-        relay.touch_login(digest(session["token"]))
         return session
 
     @app.post("/api/guest")
@@ -222,15 +221,12 @@ def create_app(settings=None):
         if not limiter.allow(("guest", request.client.host), 120):
             raise HTTPException(429, "접속이 몰리고 있습니다. 잠시 후 다시 시도하세요")
         session = await db.guest()
-        relay.touch_login(digest(session["token"]))
         return session
 
     @app.get("/api/me")
     async def me(request: Request, user=Depends(authorized)):
-        relay.touch_login(digest(request.headers["authorization"][7:]))
         state = relay.state()
         return dict(
-            teamOnline=state["teamOnline"],
             active=state["active"],
             **{k: v for k, v in user.items() if k != "principal"}
         )
@@ -240,7 +236,6 @@ def create_app(settings=None):
         token_hash = digest(request.headers["authorization"][7:])
         async with db.lock:
             await db.db.execute("DELETE FROM sessions WHERE digest=?", (token_hash,))
-        relay.idle_logins.pop(token_hash, None)
         for p in list(relay.peers):
             if p.token_hash == token_hash:
                 p.expires = 0
@@ -250,7 +245,6 @@ def create_app(settings=None):
 
     @app.get("/api/admin")
     async def dashboard(request: Request, user=Depends(admin)):
-        relay.touch_login(digest(request.headers["authorization"][7:]))
         return dict(
             system=system,
             state=relay.state(),
@@ -361,7 +355,6 @@ def create_app(settings=None):
             ):
                 return await ws.close(4429)
             peer = Peer(**user, token_hash=digest(login.token), socket=ws)
-            relay.idle_logins.pop(peer.token_hash, None)
             relay.peers.add(peer)
             peer.put(
                 dict(
