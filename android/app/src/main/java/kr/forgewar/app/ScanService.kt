@@ -33,7 +33,9 @@ import com.google.mlkit.vision.text.Text
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.TextRecognizer
 import com.google.mlkit.vision.text.korean.KoreanTextRecognizerOptions
+import java.util.Collections
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Reads resource counts while the user opens the game's screens one after another. It never taps or
@@ -45,9 +47,8 @@ class ScanService : Service() {
         private const val CHANNEL = "forge-scan"
         private const val NOTIFY = 403
         private const val WIDTH = .54f
-        /** These screens show their amount at the top left, where the window may have been dragged. Their tabs are at the bottom and stay visible. */
-        private val COVERED = setOf(ResourceReader.Screen.SKILL, ResourceReader.Screen.PET, ResourceReader.Screen.TECH)
-        private const val HIDE_MS = 2500L
+        private val MOUNT_FIELDS = setOf(Resources.Field.MOUNT_EXTRA, Resources.Field.MOUNT_SAVE)
+        private val SKILL_FIELDS = setOf(Resources.Field.EGG_EXTRA, Resources.Field.SKILL_SAVE)
         @Volatile var running = false
             private set
     }
@@ -91,11 +92,13 @@ class ScanService : Service() {
     private val rows = HashMap<Step, TextView>()
     /** The nickname is read once. While one is saved it is not part of the scan. */
     private val steps by lazy { Step.entries.filter { it != Step.NAME || Resources.name(this).isEmpty() } }
-    private val done = HashMap<Step, String>()
+    private val done = ConcurrentHashMap<Step, String>()
     private var open: ResourceReader.Screen? = null
-    private var place: (() -> Unit)? = null
-    private var visit: ResourceReader.Screen? = null
-    private val showAgain = Runnable { overlay?.visibility = View.VISIBLE }
+    @Volatile private var frame: ResourceReader.Box? = null
+    @Volatile private var held = false
+    private val peek = ScanPeek()
+    /** What the open bonus list has shown so far. */
+    private val listed = Collections.synchronizedSet(HashSet<Resources.Field>())
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -170,8 +173,20 @@ class ScanService : Service() {
         }
         // An unchanged screen sends no new frame, so the last reading simply keeps ageing.
         val current = reading
+        if (current?.screen != ResourceReader.Screen.BONUS) listed.clear()
+        val wanted = when (current?.screen) {
+            null -> steps.any { it !in done }
+            ResourceReader.Screen.HOME -> Step.NAME in steps && Step.NAME !in done
+            ResourceReader.Screen.BONUS -> steps.any { it.screen == ResourceReader.Screen.BONUS && it !in done } &&
+                !listed.containsAll(MOUNT_FIELDS) && !listed.containsAll(SKILL_FIELDS)
+            else -> true
+        }
+        val box = frame
+        // The three tabs at the bottom and the nickname and amounts at the top tell the screens apart.
+        val blind = box != null && reader?.let { box.top < it.height * .25 || box.bottom > it.height * .6 } == true
+        val ready = peek.step(now, since, current, box, wanted && !held, blind)
         handler.post { show(current?.screen) }
-        if (current == null || now - since < 400) return
+        if (current == null || !ready) return
         val step = Step.entries.first { it.screen == current.screen }
         if (current.screen == ResourceReader.Screen.BONUS) readBonus(now)
         else if (current.screen == ResourceReader.Screen.HOME) readName(now)
@@ -183,7 +198,6 @@ class ScanService : Service() {
             val found = Resources.convert(current.values)
             Resources.add(this, found)
             mark(step, String.format(Locale.US, "%,d", found.values.first()))
-            handler.post(showAgain)
         }
     }
 
@@ -211,6 +225,7 @@ class ScanService : Service() {
         if (recognizing || now < nextText || source == null) return
         recognize(now, source.copy(Bitmap.Config.ARGB_8888, false), { Resources.bonuses(rows(it)).ifEmpty { null } }) { found ->
             Resources.add(this, found)
+            listed.addAll(found.keys)
             val all = Resources.values(this)
             fun put(step: Step, extra: Resources.Field?, save: Resources.Field?) {
                 if (found.keys.none { it == extra || it == save }) return
@@ -281,7 +296,7 @@ class ScanService : Service() {
         val params = WindowManager.LayoutParams((resources.displayMetrics.widthPixels * WIDTH).toInt(), WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT)
         params.alpha = .92f
-        place = OverlayOptions.draggable(box, title, params, windows, "scanMiddle")
+        OverlayOptions.draggable(box, box, params, windows, "scanMiddle")
         windows.addView(box, params)
         overlay = box
         show(null)
@@ -289,27 +304,12 @@ class ScanService : Service() {
 
     private fun show(screen: ResourceReader.Screen?) {
         val box = overlay ?: return
-        // A bonus list runs under a window that was dragged down, so it waits at the top until everything there is read.
-        val bonus = screen == ResourceReader.Screen.BONUS && steps.any { it.screen == screen && it !in done }
-        val tag = when {
-            bonus -> OverlayOptions.TOP
-            // A window that was dragged to the top would cover the nickname, so it stays in the middle until that is known.
-            Step.NAME in steps && Step.NAME !in done -> OverlayOptions.MIDDLE
-            else -> null
-        }
-        if (tag != box.tag) {
-            box.tag = tag
-            place?.invoke()
-        }
-        if (screen != visit) {
-            visit = screen
-            handler.removeCallbacks(showAgain)
-            // Out of the way for a moment at every visit, until the amount has been read.
-            if (screen in COVERED && covers(box, screen)) {
-                box.visibility = View.INVISIBLE
-                handler.postDelayed(showAgain, HIDE_MS)
-            } else showAgain.run()
-        }
+        val at = IntArray(2).also(box::getLocationOnScreen)
+        frame = if (box.width > 0) ResourceReader.Box(at[0], at[1], at[0] + box.width, at[1] + box.height) else null
+        held = box.tag == OverlayOptions.HELD
+        // It stays where the user put it, and only disappears while something under it is read.
+        val visible = if (peek.hidden) View.INVISIBLE else View.VISIBLE
+        if (box.visibility != visible) box.visibility = visible
         open = screen
         val head = "재화 스캔 ${done.size}/${steps.size}"
         if (title.text.toString() != head) title.text = head
@@ -327,16 +327,8 @@ class ScanService : Service() {
         }
     }
 
-    private fun covers(box: View, screen: ResourceReader.Screen?): Boolean {
-        val at = IntArray(2).also(box::getLocationOnScreen)
-        val width = resources.displayMetrics.widthPixels
-        // The price of a pet is on a button in the middle of the screen, under the usual place of the window.
-        return at[0] < width * .3f && (at[1] < width * .4f || screen == ResourceReader.Screen.PET)
-    }
-
     override fun onDestroy() {
         destroyed = true
-        handler.removeCallbacks(showAgain)
         running = false
         overlay?.let { runCatching { windows.removeView(it) } }
         overlay = null
