@@ -117,7 +117,8 @@ internal object ResourceReader {
         if (digits in 1..5 && value > 0) return Reading(screen, mapOf(key to value))
         // Nothing selected. Only an empty list really means zero.
         val list = head.last + p.size(.20)
-        for (y in list until min(p.h, list + p.size(.5)) step 4) for (x in p.x(.10)..p.x(.90) step 4)
+        // Items fill the list from the left. The progress window of this app floats over its right side.
+        for (y in list until min(p.h, list + p.size(.5)) step 4) for (x in p.x(.10)..p.x(.45) step 4)
             if (!white(p[x, y])) return Reading(screen, emptyMap())
         return Reading(screen, mapOf(key to 0L))
     }
