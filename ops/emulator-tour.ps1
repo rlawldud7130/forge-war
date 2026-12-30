@@ -33,17 +33,33 @@ function Tap([string]$Text) {
 }
 try {
     [Console]::OutputEncoding = [Text.Encoding]::UTF8
-    $Avds = @(& (Join-Path $Sdk 'emulator\emulator.exe') -list-avds)
-    Write-Host "AVD: $($Avds -join ', ')"
-    if (!$SkipBuild) { & (Join-Path $Root 'android\scripts\build.ps1') -Action Debug }
+    # The project emulator lives in the build folder. Other emulators on this PC are only read for their system image.
+    $Avds = 'C:\forge-war-build\avd'
+    $Own = Join-Path $Avds 'forge_war_test.avd'
+    if (!(Test-Path "$Own\config.ini")) {
+        $Image = Get-ChildItem (Join-Path $Sdk 'system-images') -Recurse -Filter 'system.img' | Where-Object { $_.FullName -match 'x86_64' } | Sort-Object FullName | Select-Object -Last 1
+        if (!$Image) { throw 'no x86_64 system image' }
+        $Folder = $Image.DirectoryName.Substring($Sdk.Length + 1)
+        $Parts = $Folder -split '\\'
+        Write-Host "image: $Folder"
+        New-Item -ItemType Directory -Force $Own | Out-Null
+        $Play = if ($Parts[2] -match 'playstore') { 'yes' } else { 'no' }
+        @("avd.ini.encoding=UTF-8", "path=$Own", "target=$($Parts[1])") | Set-Content "$Avds\forge_war_test.ini" -Encoding ascii
+        @("AvdId=forge_war_test", "PlayStore.enabled=$Play", "abi.type=$($Parts[3])", "avd.ini.encoding=UTF-8", "disk.dataPartition.size=3G", "hw.cpu.arch=x86_64", "hw.cpu.ncore=4",
+            "hw.gpu.enabled=yes", "hw.gpu.mode=auto", "hw.keyboard=yes", "hw.lcd.density=420", "hw.lcd.height=2340", "hw.lcd.width=1080", "hw.ramSize=3072", "image.sysdir.1=$Folder\",
+            "tag.id=$($Parts[2])") | Set-Content "$Own\config.ini" -Encoding ascii
+    }
+    $env:ANDROID_AVD_HOME = $Avds
+    if (!$SkipBuild) {
+    & (Join-Path $Root 'android\scripts\build.ps1') -Action Debug
     Push-Location 'C:\forge-war-build'
     $env:JAVA_HOME = 'C:\Program Files\Android\Android Studio\jbr'
     $env:ANDROID_HOME = $Sdk
     & .\gradlew.bat --no-daemon :app:assembleDebugAndroidTest
     Pop-Location
-    if ('forge_war_test' -notin $Avds) { throw 'no forge_war_test emulator on this PC' }
+    }
     $Started = Start-Process (Join-Path $Sdk 'emulator\emulator.exe') '-avd forge_war_test -port 5580 -no-window -no-audio -no-boot-anim -no-snapshot-save' -PassThru -WindowStyle Hidden
-    foreach ($I in 1..90) { if ((Adb shell getprop sys.boot_completed) -eq '1') { break }; Start-Sleep 2 }
+    foreach ($I in 1..150) { if ((Adb shell getprop sys.boot_completed) -eq '1') { break }; Start-Sleep 2 }
     Write-Host "Android $(Adb shell getprop ro.build.version.release)"
     Start-Sleep 5
     Adb shell wm size 1080x2340
