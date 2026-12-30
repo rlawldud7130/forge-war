@@ -190,6 +190,75 @@ dialog {
   box-shadow: inset 0 -6px 0 #8d949d;
   cursor: default;
 }
+.btn.gold {
+  background: #f5a800;
+  box-shadow: inset 0 -6px 0 #b37400;
+}
+.btn.navy {
+  background: #5a6fd6;
+  box-shadow: inset 0 -6px 0 #38479b;
+}
+.btn[aria-pressed='true'] {
+  outline: 3px solid #fff;
+  outline-offset: -6px;
+}
+.btn.gold:disabled,
+.btn.navy:disabled {
+  background: #bfc5cd;
+  box-shadow: inset 0 -6px 0 #8d949d;
+}
+.shifts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  align-items: start;
+}
+.shifts .btn {
+  padding-inline: 6px;
+}
+.shifts .hint {
+  grid-column: 1 / -1;
+}
+.shift {
+  padding: 8px 10px;
+}
+.shift h2 {
+  display: flex;
+  justify-content: space-between;
+  font-size: 16px;
+}
+.shift h2 span {
+  color: var(--muted);
+}
+.shift ol {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.shift li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 0;
+  border-top: 2px solid #d9dee5;
+  font-size: 15px;
+}
+.shift li span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.shift li strong {
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+.shift li.me {
+  background: #fff3cc;
+}
+.shift li.none {
+  color: var(--muted);
+}
 .hint {
   color: var(--muted);
   font-size: 14px;

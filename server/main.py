@@ -34,7 +34,7 @@ from .models import (
     now,
 )
 from .relay import Peer, Relay
-from .resources import Bonus, Column, Device, Entry, Owner, RowAction, Table, Values
+from .resources import Bonus, Column, Device, Entry, Owner, RowAction, Shift, Table, Values
 from .store import Store, digest
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -313,6 +313,11 @@ def create_app(settings=None):
     @app.post("/api/resources/mine")
     async def my_resources(data: Owner, user=Depends(writer)):
         return await table.mine(data.name, data.key)
+
+    @app.post("/api/resources/shift")
+    async def resource_shift(data: Shift, user=Depends(writer)):
+        await table.shift(data)
+        return {"ok": True}
 
     @app.post("/api/resources/device")
     async def resource_device(data: Device, request: Request, user=Depends(writer)):

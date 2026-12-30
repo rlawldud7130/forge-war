@@ -8,8 +8,8 @@
     <title>ELITE KOR 재화표</title>
     <link rel="icon" href="/static/icon-192.png" />
     <link rel="apple-touch-icon" href="/static/iphone-touch.png" />
-    <link rel="stylesheet" href="/static/resources.css?v=6" />
-    <script src="/static/resources.js?v=5" defer></script>
+    <link rel="stylesheet" href="/static/resources.css?v=7" />
+    <script src="/static/resources.js?v=6" defer></script>
   </head>
   <body>
     <header class="top">
@@ -39,6 +39,13 @@
         <button id="mineBtn" class="btn" type="button">내 재화 입력</button>
         <a class="btn slate" href="https://download.nddhub.link/apps/forge-war" target="_blank" rel="noopener noreferrer">앱 다운로드</a>
       </div>
+      <section id="shifts" class="shifts" aria-label="오늘의 지원" hidden>
+        <button id="amBtn" class="btn gold" type="button">오전조 지원</button>
+        <button id="pmBtn" class="btn navy" type="button">오후조 지원</button>
+        <p id="shiftNote" class="hint foot"></p>
+        <div class="card shift"><h2>오전 지원 <span id="amCount"></span></h2><ol id="amList"></ol></div>
+        <div class="card shift"><h2>오후 지원 <span id="pmCount"></span></h2><ol id="pmList"></ol></div>
+      </section>
       <p class="hint foot web-only">아이폰은 앱 없이 <b>내 재화 입력</b>에서 숫자를 적어 올릴 수 있습니다. 안드로이드는 앱이 게임 화면을 읽어 줍니다.</p>
       <section class="board" aria-label="재화표">
         <div class="scroll" tabindex="0">
