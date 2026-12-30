@@ -264,6 +264,7 @@
     $('sumPeople').textContent = people + '명';
     $('sumMissing').textContent = Math.max(0, view.members - people) + '명';
     $('mineBtn').textContent = view.rows.some((r) => r.name === mine && r.registered) ? '내 재화 수정' : '내 재화 입력';
+    renderShifts();
     $('officerBtn').textContent = view.officer ? '간부 로그아웃' : '간부 로그인';
     $('officerBtn').hidden = Boolean(app && view.officer);
     $('officerPanel').hidden = !view.officer;
@@ -277,6 +278,61 @@
     for (const input of $('bonusForm').elements)
       if (input.name && input !== document.activeElement) input.value = view.bonus[input.name] ?? 0;
   }
+  const SHIFTS = [['am', '오전조'], ['pm', '오후조']],
+    WEEK = ['', '화', '수', '목', '금', '토', '일'];
+  /** Which half of today this device's nickname signed up for. */
+  const myShift = () => SHIFTS.find(([key]) => view.shifts[key].some((p) => p.name === myName()))?.[0] ?? null;
+  function renderShifts() {
+    // The web is deployed before the server, and an older one knows no sign-ups.
+    $('shifts').hidden = !view.shifts;
+    if (!view.shifts) return;
+    const { day } = view.shifts,
+      mine = myShift();
+    for (const [key, label] of SHIFTS) {
+      const people = view.shifts[key],
+        button = $(key + 'Btn');
+      button.textContent = label + (mine === key ? ' 지원함 ✓' : ' 지원');
+      button.setAttribute('aria-pressed', mine === key);
+      button.disabled = !day;
+      $(key + 'Count').textContent = people.length + '명';
+      $(key + 'List').replaceChildren(
+        ...people.map((p) =>
+          make(
+            'li',
+            { className: p.name === myName() ? 'me' : '' },
+            make('span', { textContent: p.name }),
+            make('strong', { textContent: p.points == null ? '—' : digits(p.points) }),
+          ),
+        ),
+        ...(people.length ? [] : [make('li', { className: 'none', textContent: '아직 없습니다' })]),
+      );
+    }
+    $('shiftNote').textContent = !day
+      ? '월요일은 전쟁이 없는 날입니다. 화요일 오전 9시부터 지원할 수 있습니다.'
+      : `오늘은 ${day}일차(${WEEK[day]})입니다. ` +
+        (day === 6 ? '공격하는 날이라 재화 점수는 없습니다. ' : '점수는 오늘 낼 수 있는 예상 점수입니다. ') +
+        (mine ? '다시 누르면 취소됩니다.' : '목록은 매일 오전 9시에 새로 시작합니다.');
+  }
+  for (const [key, label] of SHIFTS)
+    $(key + 'Btn').onclick = async () => {
+      const name = myName();
+      if (!name) {
+        toast('닉네임과 재화를 먼저 저장해 주세요.');
+        return openEntry('', {}, false);
+      }
+      const shift = myShift() === key ? null : key,
+        buttons = SHIFTS.map(([k]) => $(k + 'Btn'));
+      for (const button of buttons) button.disabled = true;
+      try {
+        await api('/api/resources/shift', { name, key: await deviceKey(), shift });
+        toast(shift ? label + '에 지원했습니다.' : '지원을 취소했습니다.');
+      } catch (e) {
+        toast(e.message);
+      }
+      // Still locked while the new list loads, or a quick second tap would act on the old one.
+      await load(true);
+      for (const button of buttons) button.disabled = !view.shifts?.day;
+    };
   function showDays(id, text) {
     $(id).replaceChildren(
       ...DAYS.map((day) => make('div', {}, make('span', { textContent: day + '일차' }), make('strong', { textContent: text(day) }))),

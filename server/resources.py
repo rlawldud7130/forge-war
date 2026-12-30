@@ -43,6 +43,10 @@ RESET_WEEKDAY, RESET_HOUR = 0, 9
 # Only what players collect starts over. Summon prices follow from the bonuses, so both stay.
 AMOUNTS = ("skillTicket", "eggShell", "petMerge", "mountKey", "mountMerge", "greenPotion")
 KEEP_WEEKS = 12
+# Morning and afternoon sign-ups start over with the game's day. Resources score nothing on day 6, the
+# attack day on Sunday. Monday only pays the rewards, so nobody signs up then.
+SHIFTS = ("am", "pm")
+KEEP_SHIFTS = 14 * 86400000
 
 # Someone who entered none of the total bonuses counts as if each were this many percent.
 BONUSES = ("mountExtra", "mountDiscount", "eggExtra", "skillDiscount")
@@ -53,6 +57,8 @@ CREATE TABLE IF NOT EXISTS resources(name TEXT PRIMARY KEY, key TEXT, data TEXT,
                                      deleted INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS resource_weeks(week INTEGER, name TEXT, data TEXT, at INTEGER,
                                           PRIMARY KEY(week, name));
+CREATE TABLE IF NOT EXISTS resource_shifts(day INTEGER, name TEXT, shift TEXT, at INTEGER,
+                                           PRIMARY KEY(day, name));
 CREATE TABLE IF NOT EXISTS resource_settings(key TEXT PRIMARY KEY, value TEXT);
 """
 
@@ -65,6 +71,13 @@ def week_start(at):
     if start > local:
         start -= timedelta(days=7)
     return int(start.timestamp() * 1000)
+
+
+def war_day(at):
+    """When the game's day began, and its number in the war: 1 on Tuesday to 6 on Sunday, else None."""
+    local = datetime.fromtimestamp(at / 1000, KOREA) - timedelta(hours=RESET_HOUR)
+    start = local.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(hours=RESET_HOUR)
+    return int(start.timestamp() * 1000), local.weekday() or None
 
 
 def registered(values):
@@ -120,6 +133,12 @@ class Owner(Strict):
     name: str = Field(max_length=80)
     key: str = Field(min_length=20, max_length=100)
     _name = field_validator("name")(clean_name)
+
+
+class Shift(Owner):
+    """The state the player wants, so sending it twice changes nothing. None takes the sign-up back."""
+
+    shift: str | None = Field(pattern="^(am|pm)$")
 
 
 class Device(Strict):
@@ -259,12 +278,22 @@ class Table:
             gone = set(await self.setting("deletedColumns", []))
             bonus = {**NO_BONUS, **await self.setting("bonus", {})}
             rows = await self.store.read("SELECT name,key,data,at,deleted FROM resources")
+            start, day = war_day(now())
+            picked = await self.store.read(
+                "SELECT name,shift FROM resource_shifts WHERE day=?", start
+            )
+        picked = {row["name"]: row["shift"] for row in picked}
+        shifts = {key: [] for key in SHIFTS}
         shown = []
         for row in rows:
             if row["deleted"]:
                 continue
             values = json.loads(row["data"])
             result = estimate(values, bonus)
+            if day and row["name"] in picked:
+                shifts[picked[row["name"]]].append(
+                    dict(name=row["name"], points=result["days"].get(day))
+                )
             extra = with_bonuses(values)[0]
             cells = dict(
                 points=dict(
@@ -291,7 +320,10 @@ class Table:
                 )
                 | (dict(values=values) if officer else {})
             )
+        for people in shifts.values():
+            people.sort(key=lambda x: (-(x["points"] or 0), x["name"]))
         out = dict(
+            shifts=dict(day=day, **shifts),
             columns=[dict(key=k, label=v) for k, v in COLUMNS.items() if k not in gone],
             rows=shown,
             bonus=bonus,
@@ -346,6 +378,33 @@ class Table:
                 "INSERT OR REPLACE INTO resources VALUES (?,?,?,?,0)",
                 (entry.name, keep, json.dumps(values), now()),
             )
+
+    async def shift(self, data):
+        """Sign up for one half of today. Only the device that owns the nickname can."""
+        async with self.store.lock:
+            start, day = war_day(now())
+            if not day:
+                raise HTTPException(409, "월요일은 전쟁이 없습니다. 화요일 오전 9시부터 지원할 수 있습니다")
+            rows = await self.store.read(
+                "SELECT key FROM resources WHERE name=? AND deleted=0", data.name
+            )
+            if not rows or rows[0]["key"] is None:
+                raise HTTPException(404, "재화표에 없는 닉네임입니다. 내 재화를 먼저 저장하세요")
+            if not hmac.compare_digest(rows[0]["key"], digest(data.key)):
+                raise HTTPException(
+                    403, "다른 기기에서 등록한 닉네임입니다. 간부에게 잠금 해제를 요청하세요"
+                )
+            db = self.store.db
+            await db.execute("DELETE FROM resource_shifts WHERE day<?", (start - KEEP_SHIFTS,))
+            if data.shift:
+                await db.execute(
+                    "INSERT OR REPLACE INTO resource_shifts VALUES (?,?,?,?)",
+                    (start, data.name, data.shift, now()),
+                )
+            else:
+                await db.execute(
+                    "DELETE FROM resource_shifts WHERE day=? AND name=?", (start, data.name)
+                )
 
     async def column(self, change):
         async with self.store.lock:

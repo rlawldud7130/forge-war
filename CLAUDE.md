@@ -14,6 +14,7 @@
 - 재화표는 `server/resources.py`와 `web/resources.*`다(`/resources`). 전쟁 점수 기준은 서버의 `POINTS`, 일차별 대상은 `WAR_DAYS`에만 있다. 합계는 재화를 한 번씩만 센다. 닉네임은 처음 등록한 기기의 키로 잠기며 간부가 잠금을 풀 수 있다. 열과 닉네임 삭제는 간부와 관리자만 할 수 있고 서버가 권한을 확인한다. 삭제한 값은 DB에 남아 되돌릴 수 있다. 앱의 재화표 탭은 같은 페이지를 WebView로 띄운다. 아이폰 사용자는 이 페이지의 **내 재화 입력**으로 숫자를 적는다. 웹의 기기 키는 `/api/resources/device`가 쿠키에도 보관한다.
 - 움직이는 사용법은 `web/guide.*`이며 앱 설정의 **사용법**와 웹 메뉴가 같은 페이지를 연다. 화면을 캔버스에 직접 그린다. 기능이나 버튼 문구를 바꾸면 이 그림도 고친다.
 - 재화표는 매주 월요일 9시(한국)에 `AMOUNTS`만 지우고 직전 값을 `resource_weeks`에 남긴다. 총 보너스가 하나도 없으면 15%로 계산한다. 웹이 서버보다 먼저 적용되므로 `web/resources.js`는 옛 서버의 응답도 받아야 한다.
+- 오전조·오후조 지원은 `resource_shifts`에 게임 날짜(9시 시작)별로 저장하고, 점수는 볼 때마다 `war_day`의 일차로 계산한다. 앱도 같은 페이지를 쓰므로 앱 코드는 없다.
 - `AppUpdate.kt`는 `/static/app/latest.json`으로 새 버전을 찾아 해시를 확인하고 설치한다. 파일은 `Release.cmd`가 NAS의 `web/app`에 올리며 Git에 넣지 않는다. 자동 배포는 이 폴더를 건드리지 않는다.
 - `ScoreRecognizer.kt`는 두 점수 영역의 숫자를 게임 글꼴 모양과 비교한다. 점수 막대를 찾으면 세로 위치를 따라가고, 못 찾으면 설정한 영역을 쓴다.
 - `RosterScanner.kt`는 전쟁 화면에서 열린 명단을 버튼 없이 자동으로 센다. 회원 카드의 모양을 비교하며 이름은 글자로 읽지 않는다. 우리 길드 명단은 세지 않는다. 자동 스크롤과 접근성 권한은 사용하지 않는다.
@@ -26,6 +27,6 @@
 
 1. Python 3.12 환경에서 `python -m pip install -r requirements-test.txt`, `python -m pytest -q`, `python -m server.check`를 실행한다. 모의 점수판은 `python -m tests.preview`로 실행한다. [README](README.md)에 시험용 접속법, [사용법](docs/사용법.md)에 사용자 설명이 있다.
 2. Windows에서 Android SDK 36과 Android Studio JBR을 사용한다. `.\android\scripts\build.ps1 -Action Debug`로 빌드하고 전용 에뮬레이터에서 `-Action Instrumented`로 시험한다. `Release.cmd`는 APK 빌드, 서명 비교, NAS 게시를 한 번에 한다. 먼저 `versionCode`와 `versionName`을 올린다. 첨부 캡처 3장을 쓰는 별도 검사는 `tests/emulator_frames.py`에 있다. 원본 사진과 서명 키는 Git에 없다. 기존 앱을 업데이트하려면 같은 서명이 필요하다.
-3. 서버 시험은 22개다. 잠금화면 점수판, 앱 업데이트, 재화 스캔은 실제 휴대폰에서 확인하지 않았다. Android 계측 시험은 0.1.10에서 `RosterScannerTest`만 실행했고 나머지는 0.1.4 이후 실행하지 않았다. 실제 휴대폰의 해상도별 인식과 오버레이 간섭, 상대 명단 전체 완주, 외부 회선 지연은 추가 확인이 필요하다. 같은 위치의 다른 숫자도 점수로 읽을 수 있다.
+3. 서버 시험은 24개다. 잠금화면 점수판, 앱 업데이트, 재화 스캔은 실제 휴대폰에서 확인하지 않았다. Android 계측 시험은 0.1.10에서 `RosterScannerTest`만 실행했고 나머지는 0.1.4 이후 실행하지 않았다. 실제 휴대폰의 해상도별 인식과 오버레이 간섭, 상대 명단 전체 완주, 외부 회선 지연은 추가 확인이 필요하다. 같은 위치의 다른 숫자도 점수로 읽을 수 있다.
 
 예전 `forge-war-video-1` 컨테이너는 쓰지 않아 중지했다. 프로젝트를 다시 빌드하면 켜질 수 있으니 다시 중지한다. DSM의 `forge-war` 전용 프로젝트와 `records` 볼륨을 유지한다. 자동 배포가 이미지 태그를 `git-<커밋>`으로 바꾼다. 직접 배포할 때는 이미지 태그를 올린다. 운영 비밀 값은 NAS와 운영자 PC의 별도 저장소에 있다. 운영 서버로 모의 명령을 보내지 않는다. [운영](docs/운영.md) · [검증](docs/검증.md) · [OCR](docs/OCR.md) · [통신 규격](PROTOCOL.md)

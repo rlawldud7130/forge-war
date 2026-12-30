@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 
 from server import resources
 from server.main import create_app
-from server.resources import KOREA, estimate, summons, week_start
+from server.resources import KOREA, estimate, summons, war_day, week_start
 from tests.test_relay import params, settled_websocket
 
 SCAN = dict(skillTicket=26100, skillCost=160, skillCount=5, mountKey=18600, mountCost=42)
@@ -271,3 +271,60 @@ def test_failed_reset_changes_nothing_and_is_tried_again(tmp_path, clock, monkey
         monkeypatch.setattr(resources.Table, "save_setting", save)
         view = c.get("/api/resources", headers=guest).json()
         assert not view["rows"][0]["registered"]
+
+
+def test_war_day_starts_at_nine_and_tuesday_is_the_first():
+    assert war_day(korea(2026, 12, 29, 9)) == (korea(2026, 12, 29, 9), 1)
+    assert war_day(korea(2026, 12, 30, 8, 59)) == (korea(2026, 12, 29, 9), 1)
+    assert [war_day(korea(2026, 12, d, 12))[1] for d in range(29, 32)] == [1, 2, 3]
+    assert [war_day(korea(2027, 1, d, 12))[1] for d in range(1, 6)] == [4, 5, 6, None, 1]
+
+
+def test_shift_signup(tmp_path, clock):
+    with TestClient(create_app(params(tmp_path))) as c:
+        guest = token(c)
+        admin = token(c, "test-password-long")
+
+        def post(path, who=guest, **body):
+            return c.post("/api/resources" + path, json=body, headers=who).status_code
+
+        def shifts():
+            view = c.get("/api/resources", headers=guest).json()["shifts"]
+            return view["day"], [tuple(p.values()) for p in view["am"]], [tuple(p.values()) for p in view["pm"]]
+
+        other = "another-device-key-long"
+        assert post("", name="NDD", key=KEY, values=SCAN) == 200
+        assert post("", name="둘째", key=other, values=dict(mountMerge=1000)) == 200
+        # Wednesday is day 2, so mounts count.
+        assert shifts() == (2, [], [])
+        assert post("/shift", name="NDD", key=KEY, shift="am") == 200
+        assert post("/shift", name="둘째", key=other, shift="am") == 200
+        assert shifts() == (2, [("둘째", 600_000), ("NDD", 344_400)], [])
+        # The other half moves the player, the same one again changes nothing, null takes it back.
+        assert post("/shift", name="NDD", key=KEY, shift="pm") == 200
+        assert post("/shift", name="NDD", key=KEY, shift="pm") == 200
+        assert shifts() == (2, [("둘째", 600_000)], [("NDD", 344_400)])
+        assert post("/shift", name="둘째", key=other, shift=None) == 200
+        assert shifts() == (2, [], [("NDD", 344_400)])
+        # Only the owner of a stored nickname.
+        assert post("/shift", name="NDD", key=other, shift="am") == 403
+        assert post("/shift", name="nobody", key=KEY, shift="am") == 404
+        assert post("/shift", name="NDD", key=KEY, shift="night") == 422
+        assert post("/shift", name="NDD", key=KEY) == 422
+        assert post("/shift", {}, name="NDD", key=KEY, shift="am") == 401
+        # A deleted nickname leaves the list and comes back with it.
+        assert post("/row", admin, name="NDD", action="delete") == 200
+        assert shifts() == (2, [], [])
+        assert post("/row", admin, name="NDD", action="restore") == 200
+        # The list lasts until nine in the morning.
+        clock["now"] = korea(2026, 12, 31, 8, 59)
+        assert shifts() == (2, [], [("NDD", 344_400)])
+        clock["now"] = korea(2026, 12, 31, 9)
+        assert shifts() == (3, [], [])
+        # Sunday lists names without points. Monday takes nobody.
+        clock["now"] = korea(2027, 1, 3, 12)
+        assert post("/shift", name="NDD", key=KEY, shift="am") == 200
+        assert shifts() == (6, [("NDD", None)], [])
+        clock["now"] = korea(2027, 1, 4, 12)
+        assert post("/shift", name="NDD", key=KEY, shift="am") == 409
+        assert shifts() == (None, [], [])
