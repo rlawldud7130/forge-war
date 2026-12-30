@@ -82,3 +82,19 @@ def test_table_ownership_and_officer_rights(tmp_path):
         bonus = dict(skill=0, mount=0, petMerge=40, mountMerge=0)
         assert post("/bonus", officer, **bonus).status_code == 200
         assert post("/estimate", guest, petMerge=2).json()["points"] == 3500
+
+
+def test_short_address_is_allowed(tmp_path):
+    with TestClient(create_app(params(tmp_path))) as c:
+
+        def status(origin):
+            return c.post("/api/guest", json={}, headers=dict(Origin=origin)).status_code
+
+        assert status("http://testserver") == 200
+        assert status("https://nddhub.link") == 200
+        assert status("https://nddhub.link.example.com") == 403
+        assert "wss://nddhub.link" in c.get("/").headers["content-security-policy"]
+        session = c.post("/api/guest", json={}).json()["token"]
+        with c.websocket_connect("/ws", headers=dict(Origin="https://nddhub.link")) as ws:
+            ws.send_json(dict(type="auth", token=session, tx=False, rx=True))
+            assert ws.receive_json()["type"] == "hello"

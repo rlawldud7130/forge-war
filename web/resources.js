@@ -58,10 +58,24 @@
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => $('toast').classList.remove('show'), 2600);
   }
+  // The app sends requests itself and answers through forgeReply.
+  const waiting = new Map();
+  let requests = 0;
+  window.forgeReply = (id, status, text) => {
+    waiting.get(id)?.(new Response(text, { status: status || 503 }));
+    waiting.delete(id);
+  };
+  function viaApp(path, body, token) {
+    return new Promise((resolve) => {
+      waiting.set(++requests, resolve);
+      app.request(requests, path, body ? JSON.stringify(body) : '', token || '');
+    });
+  }
   async function send(path, body, token) {
     let res;
     try {
-      res = await fetch(path, {
+      if (app) res = await viaApp(path, body, token);
+      else res = await fetch(path, {
         method: body ? 'POST' : 'GET',
         headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) },
         ...(body ? { body: JSON.stringify(body) } : {}),

@@ -69,10 +69,14 @@ try {
     Adb install -r 'C:\forge-war-build\app\build\outputs\apk\androidTest\debug\app-debug-androidTest.apk'
     Adb shell appops set $App SYSTEM_ALERT_WINDOW allow
     Adb shell appops set $App PROJECT_MEDIA allow
+    Adb shell settings put secure immersive_mode_confirmations confirmed | Out-Null
+    # On the home network the public address is only reachable through the app's home route.
+    Adb shell "run-as $App sh -c 'mkdir -p shared_prefs; echo \"<map><boolean name=\\\"preferHomeWifi\\\" value=\\\"true\\\"/></map>\" > shared_prefs/forge.xml'"
+    Adb shell "run-as $App cat shared_prefs/forge.xml"
     Adb logcat -c
     foreach ($Tab in 0..3) {
         Adb shell am start -n "$App/.MainActivity" --ei tab $Tab | Out-Null
-        Start-Sleep 5
+        Start-Sleep 7
         Shot "tab$Tab"
     }
     if ($Frames) {

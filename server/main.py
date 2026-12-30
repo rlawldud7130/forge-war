@@ -38,6 +38,8 @@ from .store import Store, digest
 
 ROOT = Path(__file__).resolve().parent.parent
 BOARD_PARENT = "https://gptjyp-ops.github.io"
+# The short address reaches the same relay through Cloudflare. PUBLIC_ORIGIN stays the direct one.
+EXTRA_ORIGINS = ("https://nddhub.link", "https://www.nddhub.link")
 
 
 class Limit:
@@ -63,6 +65,8 @@ class Limit:
 
 def create_app(settings=None):
     cfg = settings or Settings.env()
+    origins = {cfg.origin, *EXTRA_ORIGINS}
+    sockets = " ".join(o.replace("http", "ws", 1) for o in sorted(origins))
     db = Store(cfg)
     relay = Relay(db)
     table = Table(db)
@@ -151,7 +155,7 @@ def create_app(settings=None):
     @app.middleware("http")
     async def guard(request, call_next):
         origin = request.headers.get("origin")
-        if origin and origin != cfg.origin:
+        if origin and origin not in origins:
             response = JSONResponse({"detail": "허용되지 않은 출처"}, 403)
         elif request.method == "POST" and not valid_length(request.headers.get("content-length", "")):
             response = JSONResponse({"detail": "요청 크기를 확인하세요"}, 413)
@@ -172,7 +176,7 @@ def create_app(settings=None):
                 "X-Content-Type-Options": "nosniff",
                 "Referrer-Policy": "no-referrer",
                 "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' "
-                + cfg.origin.replace("http", "ws", 1)
+                + sockets
                 + f"; media-src 'self'; img-src 'self' data:; manifest-src 'self'; frame-ancestors {ancestors}; object-src 'none'; base-uri 'none'",
             }
         )
@@ -334,7 +338,7 @@ def create_app(settings=None):
 
     @app.websocket("/ws")
     async def stream(ws: WebSocket):
-        if ws.headers.get("origin", cfg.origin) != cfg.origin or not limiter.allow(
+        if ws.headers.get("origin", cfg.origin) not in origins or not limiter.allow(
             ("ws", ws.client.host), 150
         ):
             return await ws.close(4403)

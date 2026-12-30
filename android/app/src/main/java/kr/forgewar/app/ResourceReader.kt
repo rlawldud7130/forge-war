@@ -60,6 +60,8 @@ internal object ResourceReader {
         for (y in (p.h * .6).toInt() until (p.h * .97).toInt() step 6) {
             val on = columns.indices.filter { blue(p[columns[it], y]) }
             if (on.size != 1 || columns.indices.any { it != on[0] && !slate(p[columns[it], y]) }) continue
+            // The game draws these tabs on a light strip. Other apps with similar colors have none.
+            if ((y..min(p.h - 1, y + p.size(.12))).none { near(p[columns[0], it], 215, 215, 215, 6) }) continue
             val pills = pills(p, p.x(.2278), 0, (p.h * .25).toInt())
             val first = pills.firstOrNull()
             fun amount(at: IntRange?) = at?.let { number(p, p.x(.10), p.x(.2278), it) }

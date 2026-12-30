@@ -9,10 +9,15 @@ import android.view.View
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.util.concurrent.TimeUnit
 
 /** The resource table of the web site with this app's session. The site stays the only place that draws it. */
 @SuppressLint("ViewConstructor", "SetJavaScriptEnabled")
@@ -20,6 +25,8 @@ internal class TableView(private val host: Activity, private val login: () -> Un
     private val web = WebView(host)
     private var loaded = ""
     private var failed = false
+    @Volatile private var closed = false
+    private val client by lazy { GuildConnection.builder(host).callTimeout(10, TimeUnit.SECONDS).build() }
     private val trouble = LinearLayout(host).apply {
         orientation = LinearLayout.VERTICAL
         gravity = Gravity.CENTER
@@ -39,6 +46,21 @@ internal class TableView(private val host: Activity, private val login: () -> Un
         @JavascriptInterface fun key(): String = Resources.key(app)
         @JavascriptInterface fun name(): String = Resources.name(app)
         @JavascriptInterface fun saveName(name: String) = Resources.saveName(app, name)
+        /** Same connection as the rest of the app, so the home Wi-Fi route also works here. */
+        @JavascriptInterface fun request(id: Int, path: String, body: String, token: String) {
+            if (!path.startsWith("/api/")) return
+            Thread {
+                val answer = runCatching {
+                    val request = Request.Builder().url(GuildSession.base(app) + path)
+                    if (token.isNotEmpty()) request.header("Authorization", "Bearer $token")
+                    if (body.isNotEmpty()) request.post(body.toByteArray(Charsets.UTF_8).toRequestBody("application/json".toMediaType()))
+                    client.newCall(request.build()).execute().use { it.code to it.body?.string().orEmpty() }
+                }.getOrDefault(0 to "")
+                host.runOnUiThread {
+                    if (!closed) web.evaluateJavascript("forgeReply($id,${answer.first},${org.json.JSONObject.quote(answer.second)})", null)
+                }
+            }.start()
+        }
         @JavascriptInterface fun login() { host.runOnUiThread { this@TableView.login() } }
     }
 
@@ -59,10 +81,26 @@ internal class TableView(private val host: Activity, private val login: () -> Un
                 if (request.url.scheme == "https") runCatching { host.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(request.url.toString()))) }
                 return true
             }
+            /** Pages, styles and icons. Runs in the background. */
+            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+                val url = request.url.toString()
+                if (request.method != "GET" || !url.startsWith(GuildSession.base(host) + "/")) return null
+                return try {
+                    val response = client.newCall(Request.Builder().url(url).build()).execute()
+                    if (request.isForMainFrame && response.code != 200) throw java.io.IOException("page ${response.code}")
+                    val type = response.header("Content-Type").orEmpty()
+                    val headers = response.headers.names().associateWith { response.header(it).orEmpty() }
+                    WebResourceResponse(type.substringBefore(';').trim().ifEmpty { "application/octet-stream" }, "utf-8", response.code,
+                        response.message.ifEmpty { "OK" }, headers, response.body?.byteStream())
+                } catch (_: Exception) {
+                    if (request.isForMainFrame) host.runOnUiThread { if (!closed) fail() }
+                    WebResourceResponse("text/plain", "utf-8", 503, "Unavailable", emptyMap(), java.io.ByteArrayInputStream(ByteArray(0)))
+                }
+            }
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
                 if (request.isForMainFrame) fail()
             }
-            override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: android.webkit.WebResourceResponse) {
+            override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
                 if (request.isForMainFrame) fail()
             }
         }
@@ -94,6 +132,7 @@ internal class TableView(private val host: Activity, private val login: () -> Un
     fun onPause() = web.onPause()
     fun onResume() = web.onResume()
     fun destroy() {
+        closed = true
         removeView(web)
         web.destroy()
     }
