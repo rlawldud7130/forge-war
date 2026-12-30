@@ -60,12 +60,13 @@ object OverlayOptions {
         }
         fun restore() {
             val bounds = limits()
-            val x = (bounds.first * p.getFloat(xKey,when(key) { "status", "scanMiddle" -> 0f; "score" -> 1f; else -> .5f })).roundToInt()
+            val x = (bounds.first * p.getFloat(xKey,when(key) { "status", "scanStrip" -> 0f; "score" -> 1f; else -> .5f })).roundToInt()
             val y = when {
                 p.contains(yKey) -> (bounds.second * p.getFloat(yKey,0f)).roundToInt()
                 // Above the score digits, which must stay readable for the capture.
                 key == "command" -> (bounds.second * .96f).roundToInt()
-                key == "scanMiddle" -> bounds.second / 2
+                // Below the line of the merge screens that tells how many are selected.
+                key == "scanStrip" -> (bounds.second * .58f).roundToInt()
                 else -> 0
             }
             move(x, y, bounds)
@@ -190,7 +191,7 @@ object OverlayOptions {
         slider("opacity","불투명도",25,78,78)
         section.addView(Ui.button(c, "창 위치 초기화", Ui.SLATE_LIGHT) {
                 p.edit().remove("statusDragX").remove("statusDragY").remove("scoreDragX").remove("scoreDragY")
-                    .remove("commandDragX").remove("commandDragY").remove("scanMiddleDragX").remove("scanMiddleDragY").apply()
+                    .remove("commandDragX").remove("commandDragY").remove("scanStripDragX").remove("scanStripDragY").apply()
                 apply()
         })
         return root
