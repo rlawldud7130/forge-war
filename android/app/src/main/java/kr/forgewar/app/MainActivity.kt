@@ -134,7 +134,7 @@ class MainActivity : Activity() {
         val page=pages[tab] ?: when(tab) {
             WAR -> warPage()
             SCAN -> ScanPage(this) { startScan() }.also { scanPage=it }.let { scroll("재화 스캔",it) }
-            TABLE -> TableView(this,::officerLogin).also { table=it }
+            TABLE -> TableView(this,"/resources",::officerLogin).also { table=it }
             else -> settingsPage()
         }.also {
             pages[tab]=it
@@ -303,6 +303,7 @@ class MainActivity : Activity() {
             for(one in views) card.addView(one,Ui.row(top=gap))
             box.addView(card,Ui.row(top=if(box.childCount==0) 0 else dp(12f)))
         }
+        section("도움말",Ui.button(this,"움직이는 사용법 보기") { showGuide() })
         val officer=GuildSession.commands(prefs.getString("role",null))
         section("간부",Ui.button(this,if(officer) "간부 로그아웃" else "간부 로그인",if(officer) Ui.RED else Ui.BLUE) {
             if(officer) session("간부에서 로그아웃했습니다.") { GuildSession.leaveOfficer(this) } else officerLogin()
@@ -317,6 +318,43 @@ class MainActivity : Activity() {
         section("서버",Ui.button(this,"서버 연결 설정",Ui.SLATE_LIGHT) { serverSettings() })
         box.addView(Ui.text(this,"버전 ${BuildConfig.VERSION_NAME}",13f,0xff06282c.toInt()).apply { gravity=Gravity.CENTER },Ui.row(top=dp(16f)))
         return scroll("설정",box)
+    }
+
+    private fun showGuide() {
+        val dialog=Dialog(this,android.R.style.Theme_Material_Light_NoActionBar)
+        val page=TableView(this,"/static/guide.html") {}
+        val head=LinearLayout(this).apply {
+            gravity=Gravity.CENTER_VERTICAL
+            setPadding(dp(18f),dp(8f),dp(12f),dp(10f))
+            addView(OutlineText(context).apply {
+                text="사용법"
+                textSize=22f
+                outline=4f
+                setPadding(dp(4f),dp(2f),0,dp(2f))
+            },LinearLayout.LayoutParams(0,LinearLayout.LayoutParams.WRAP_CONTENT,1f))
+            addView(Ui.button(context,"닫기",Ui.SLATE_LIGHT) { dialog.dismiss() })
+        }
+        val frame=LinearLayout(this).apply {
+            orientation=LinearLayout.VERTICAL
+            setBackgroundColor(Ui.SLATE)
+            addView(head,Ui.row())
+            addView(View(context).apply { setBackgroundColor(Ui.INK) },LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,dp(3f)))
+            addView(page,LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,0,1f))
+        }
+        dialog.setContentView(frame)
+        if(Build.VERSION.SDK_INT>=30) frame.setOnApplyWindowInsetsListener { view,insets ->
+            val bars=insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+            view.setPadding(bars.left,bars.top,bars.right,bars.bottom)
+            WindowInsets.CONSUMED
+        }
+        @Suppress("DEPRECATION")
+        dialog.window?.apply {
+            statusBarColor=Ui.SLATE
+            navigationBarColor=Ui.SLATE
+        }
+        dialog.setOnDismissListener { page.destroy() }
+        page.reload()
+        dialog.show()
     }
 
     override fun onResume() {

@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="theme-color" content="#1fa3ad" />
+    <title>포지마스터 점수판 사용법</title>
+    <link rel="icon" href="/static/icon-192.png" />
+    <link rel="stylesheet" href="/static/resources.css?v=2" />
+    <link rel="stylesheet" href="/static/guide.css?v=1" />
+    <script src="/static/guide.js?v=1" defer></script>
+  </head>
+  <body>
+    <header class="top">
+      <h1>사용법</h1>
+      <a class="btn small slate" href="/">점수판</a>
+    </header>
+    <main class="guide">
+      <div id="topics" class="topics" role="tablist" aria-label="사용법 주제"></div>
+      <section class="card show">
+        <canvas id="stage" role="img"></canvas>
+        <div class="play">
+          <h2 id="title"></h2>
+          <button id="pause" class="btn small slate" type="button">멈춤</button>
+        </div>
+        <ol id="steps"></ol>
+        <p id="note" class="hint"></p>
+      </section>
+    </main>
+  </body>
+</html>

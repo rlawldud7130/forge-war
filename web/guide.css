@@ -1,0 +1,83 @@
+.guide {
+  max-width: 560px;
+}
+.topics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.topics button {
+  min-height: 42px;
+  padding: 6px 13px;
+  border: 2px solid var(--ink);
+  border-radius: 99px;
+  background: #fff;
+  font-size: 15px;
+  cursor: pointer;
+}
+.topics button[aria-selected='true'] {
+  background: var(--gold);
+}
+.show {
+  padding: 12px;
+  display: grid;
+  gap: 10px;
+}
+#stage {
+  display: block;
+  width: 100%;
+  max-width: 340px;
+  aspect-ratio: 300 / 380;
+  margin: 0 auto;
+}
+.play {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.play h2 {
+  font-size: 21px;
+}
+#steps {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+#steps button {
+  display: grid;
+  grid-template-columns: 30px 1fr;
+  gap: 10px;
+  align-items: center;
+  width: 100%;
+  min-height: 48px;
+  padding: 7px 10px;
+  border: 2px solid #ccd4dd;
+  border-radius: 12px;
+  background: #f1f4f7;
+  text-align: left;
+  cursor: pointer;
+}
+#steps b {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 2px solid var(--ink);
+  border-radius: 9px;
+  background: #cfd8e3;
+  font-weight: 400;
+}
+#steps button[aria-current] {
+  border-color: var(--ink);
+  background: #dff3ff;
+}
+#steps button[aria-current] b {
+  background: var(--blue);
+  color: #fff;
+}
+.in-app .top {
+  display: none;
+}

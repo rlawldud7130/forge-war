@@ -79,6 +79,7 @@ try {
         Start-Sleep 7
         Shot "tab$Tab"
     }
+    if (Tap '움직이는 사용법 보기') { Start-Sleep 7; Shot 'guide'; Adb shell input keyevent BACK | Out-Null; Start-Sleep 1 }
     if ($Frames) {
         Adb shell am start -n "$App/.MainActivity" --ei tab 1 | Out-Null
         Start-Sleep 1

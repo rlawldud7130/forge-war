@@ -19,9 +19,9 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.util.concurrent.TimeUnit
 
-/** The resource table of the web site with this app's session. The site stays the only place that draws it. */
+/** One page of the web site, with this app's session: the resource table or the guide. */
 @SuppressLint("ViewConstructor", "SetJavaScriptEnabled")
-internal class TableView(private val host: Activity, private val login: () -> Unit) : FrameLayout(host) {
+internal class TableView(private val host: Activity, private val path: String, private val login: () -> Unit) : FrameLayout(host) {
     private val web = WebView(host)
     private var loaded = ""
     private var failed = false
@@ -32,7 +32,7 @@ internal class TableView(private val host: Activity, private val login: () -> Un
         gravity = Gravity.CENTER
         setPadding(Ui.dp(host, 24f), 0, Ui.dp(host, 24f), 0)
         val card = Ui.card(host)
-        card.addView(Ui.text(host, "재화표를 불러오지 못했습니다", 18f).apply { gravity = Gravity.CENTER }, Ui.row())
+        card.addView(Ui.text(host, "화면을 불러오지 못했습니다", 18f).apply { gravity = Gravity.CENTER }, Ui.row())
         card.addView(Ui.button(host, "다시 시도") { open() }, Ui.row(top = Ui.dp(host, 12f)))
         addView(card, Ui.row())
         visibility = View.GONE
@@ -120,7 +120,7 @@ internal class TableView(private val host: Activity, private val login: () -> Un
         trouble.visibility = View.GONE
         web.visibility = View.VISIBLE
         loaded = GuildSession.base(host)
-        web.loadUrl("$loaded/resources")
+        web.loadUrl(loaded + path)
     }
 
     /** Refreshes the rows, or opens the page when the server changed or the last try failed. */
