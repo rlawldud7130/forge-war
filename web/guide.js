@@ -443,17 +443,20 @@
     g.restore();
   }
   const SCAN = ['탈것 소환', '탈것 합성', '스킬', '펫', '펫 합성', '녹색 물약', '추가 탈것', '추가 알', '스킬 소환'];
-  /** The app's own progress window. It stays at the left middle all the time. */
+  /** The app's own progress window: a narrow strip that stays at the left all the time. */
   function checklist(count) {
-    const w = PW * 0.54,
-      x = X + 2,
-      y = Y + 134;
-    box(x, y, w, 67, 6, '#3d4c63f2', 1.8);
-    button('끝내기', x + w - 24, y + 3, 22.5, 15, BLUE, 0, 6.2);
-    ['재화 등록', '기술 등록'].forEach((name, i) => text(name, x + 5 + i * 42, y + 11, 6.4, count < SCAN.length ? '#a9d8ff' : '#8df0a4', 'left', 1.6));
-    SCAN.forEach((name, i) =>
-      text((i < count ? '✓ ' : '· ') + name, x + 5 + Math.floor(i / 5) * 46, y + 25 + (i % 5) * 9, 7.6, i < count ? '#8df0a4' : '#fff', 'left'),
-    );
+    const x = X + 1,
+      y = Y + 126,
+      w = 53;
+    box(x, y, w, 111, 6, '#3d4c63f2', 1.8);
+    ['재화 등록', '기술 등록'].forEach((name, i) => text(name, x + 4, y + 7.5 + i * 51.5, 6.4, count < SCAN.length ? '#fff' : '#7df09a', 'left', 1.6));
+    SCAN.forEach((name, i) => {
+      const at = y + 12.5 + i * 8.7 + (i > 4 ? 8 : 0),
+        read = i < count;
+      box(x + 4, at, w - 8, 7.4, 3.7, read ? '#147a32' : '#1b2436', 0);
+      text(name + (read ? ' ✓' : ''), x + 7, at + 4, 5.8, read ? '#fff' : '#c3cddb', 'left');
+    });
+    button('끝내기', x + 4, y + 98.5, w - 8, 10.5, RED, 0, 6.2);
   }
   const mark = (x, y, w, h, p) => p > 0.3 && p < 0.85 && box(X + x, Y + y, w, h, 6, null, 3, GOLD);
 
@@ -675,8 +678,8 @@
           });
           if (q < 0.65) finger(X + 52, mix(Y + 230, Y + 130, go), 0.7);
         }],
-        ['재화 등록과 기술 등록이 모두 ✓가 되면 재화표에 등록하고 창이 닫힙니다. 하나만 읽었으면 끝내기를 눌러 등록합니다. 읽지 않은 숫자는 그대로 둡니다.', (p) => {
-          const t = tap(p, X + PW * 0.54 - 16, Y + 145, 0.02, 0.24);
+        ['재화 등록과 기술 등록이 모두 초록색이 되면 재화표에 등록하고 창이 닫힙니다. 하나만 읽었으면 끝내기를 눌러 등록합니다. 읽지 않은 숫자는 그대로 둡니다.', (p) => {
+          const t = tap(p, X + 27, Y + 230, 0.02, 0.24);
           phone(() => {
             if (!t.done) {
               home();

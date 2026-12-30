@@ -25,8 +25,11 @@ internal object ResourceReader {
     data class Reading(val screen: Screen, val values: Map<String, Long>, val rank: Rank? = null,
         val complete: Boolean = false, val covered: Boolean = false)
 
-    /** The progress window in the picture. It is never hidden, so no number is read from under it. */
-    data class Cover(val box: Box, val color: Int, val alpha: Double)
+    /**
+     * The progress window in the picture. It is never hidden, so no number is read from under it.
+     * [colors] are its plain backgrounds. What shines through must not make one look like another.
+     */
+    data class Cover(val box: Box, val colors: List<Int>, val alpha: Double)
 
     /** Summon level and ascension stars beside a summon button. The game shows no number at the highest level, so [level] is null there. */
     data class Rank(val level: Int?, val stars: Int) {
@@ -204,7 +207,7 @@ internal object ResourceReader {
         // Items fill the list from the left, so the place of the first one has to be seen.
         val first = Box(p.x(.12), top + p.size(.07), p.x(.25), top + p.size(.19))
         val window = cover?.box
-        val back = cover?.let { c -> DoubleArray(3) { (c.color shr (16 - 8 * it) and 255) * c.alpha } }
+        val backs = cover?.let { c -> c.colors.map { color -> DoubleArray(3) { (color shr (16 - 8 * it) and 255) * c.alpha } } }
         val rim = p.size(.012)
         var white = 0
         var other = 0
@@ -213,7 +216,7 @@ internal object ResourceReader {
         for (y in top until end step 4) for (x in p.x(.10)..p.x(.45) step 4) {
             val start = x in first.left until first.right && y in first.top until first.bottom
             if (start) places++
-            if (window == null || back == null || x !in window.left until window.right || y !in window.top until window.bottom) {
+            if (window == null || backs == null || x !in window.left until window.right || y !in window.top until window.bottom) {
                 if (!white(p[x, y])) return false
                 if (start) seen++
                 continue
@@ -223,8 +226,8 @@ internal object ResourceReader {
             val c = p[x, y]
             if (!near(p[x - 2, y], r(c), g(c), b(c), 2) || !near(p[x + 2, y], r(c), g(c), b(c), 2)) continue
             val glow = 255 * (1 - cover.alpha)
-            val rest = doubleArrayOf(r(c) - back[0], g(c) - back[1], b(c) - back[2])
-            if (rest.any { it < -2.5 || it > glow + 2.5 }) continue
+            val rest = backs.map { doubleArrayOf(r(c) - it[0], g(c) - it[1], b(c) - it[2]) }
+                .firstOrNull { rest -> rest.all { it >= -2.5 && it <= glow + 2.5 } } ?: continue
             if (rest.all { it > glow - 3.5 }) { white++; if (start) seen++ } else other++
         }
         return when {
