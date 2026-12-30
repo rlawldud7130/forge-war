@@ -80,6 +80,12 @@ def war_day(at):
     return int(start.timestamp() * 1000), local.weekday() or None
 
 
+def war_start(at):
+    """When day 1 of the current war began. Monday still belongs to the war that just ended."""
+    start, day = war_day(at)
+    return start - ((day or 7) - 1) * 86400000
+
+
 def registered(values):
     return any(values.get(key) is not None for key in AMOUNTS)
 

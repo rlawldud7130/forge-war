@@ -3,6 +3,7 @@ import json
 import time
 from contextlib import contextmanager
 import pytest
+import pytest_asyncio
 from starlette.websockets import WebSocketDisconnect
 from pydantic import ValidationError
 from fastapi.testclient import TestClient
@@ -569,3 +570,136 @@ async def test_clear_returns_to_normal_and_survives_restart(tmp_path):
     finally:
         await db.close()
 
+
+
+class Week:
+    """A relay on a clock that starts on Friday 2026-12-25 20:00 in Korea, day 4 of a war."""
+
+    MINUTE, HOUR, DAY = 60000, 3600000, 86400000
+
+    def __init__(self, relay, clock):
+        self.relay, self.clock = relay, clock
+
+    def wait(self, ms):
+        self.clock[0] += ms
+
+    def report(self, peer, left, right):
+        self.wait(200)
+        at = self.clock[0]
+        score = Score(
+            seq=peer.seq + 1,
+            left=left,
+            right=right,
+            confidence=0.98,
+            capturedAt=at - 5,
+            ocrMs=1,
+            captureMs=1,
+        )
+        return self.relay.handle(peer, score, False)
+
+    def steady(self, peer, left, right, count=30):
+        return [self.report(peer, left + i, right) for i in range(count)]
+
+
+@pytest_asyncio.fixture
+async def week(tmp_path, monkeypatch):
+    from server import relay as module
+    from server import survey
+
+    clock = [1798196400000]
+    for part in (module, survey):
+        monkeypatch.setattr(part, "now", lambda: clock[0])
+    db = Store(params(tmp_path))
+    await db.start()
+    r = Relay(db)
+    await r.restore()
+    yield Week(r, clock)
+    await db.close()
+
+
+def test_war_starts_on_tuesday_morning():
+    from datetime import datetime
+    from server.resources import KOREA, war_start
+
+    def at(*parts):
+        return int(datetime(*parts, tzinfo=KOREA).timestamp() * 1000)
+
+    this, last = at(2026, 12, 29, 9), at(2026, 12, 22, 9)
+    assert war_start(at(2026, 12, 29, 8, 59)) == last
+    assert war_start(at(2026, 12, 28, 12)) == war_start(at(2026, 12, 27, 23)) == last
+    assert war_start(this) == war_start(at(2027, 1, 4, 23)) == this
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("score", [(6000000, 5000000), (900000, 700000), (4500000, 90000)])
+async def test_late_start_opens_the_new_war(week, score):
+    r = week.relay
+    solo, chief = join(r, "solo"), join(r, "chief", "officer")
+    assert not week.report(solo, 4000000, 2700000)
+    r.survey.save(7, 50, 50, week.clock[0])
+    assert not r.handle(chief, Command(seq=1, sentAt=week.clock[0], action="fire"), True)
+    # Monday still shows the finished war. Its last points are not a new war.
+    week.wait(3 * week.DAY)
+    assert week.steady(solo, 4000100, 2700000)[-1] is None and r.war == 1
+    # The old screen left open past the start changes nothing either.
+    week.wait(week.DAY)
+    assert not week.report(solo, 4000129, 2700000) and r.war == 1
+    # Thursday: nobody has sent this week, and the score is already large.
+    week.wait(2 * week.DAY)
+    assert r.command["action"] == "fire"
+    results = week.steady(solo, *score)
+    assert results[0] and results[-1] is None
+    assert r.war == 2 and r.command is None and r.survey.latest is None
+    assert r.guilds == ["[KRE] ELITE KOR", "상대 길드"]
+    assert all(row[1] >= score[0] and row[2] == score[1] for row in r.history)
+    assert not week.report(solo, score[0] + 100, score[1]) and r.war == 2
+    await r.db.q.join()
+    first = (await r.db.reports())["wars"][1]
+    assert (first["left"], first["right"]) == (4000129, 2700000) and first["end"]
+    kept = await r.db.read("SELECT kind FROM events WHERE war=1")
+    assert {row["kind"] for row in kept} == {"score", "command", "online"}
+
+
+@pytest.mark.asyncio
+async def test_pauses_and_misreads_keep_the_war(week):
+    r = week.relay
+    solo = join(r, "solo")
+    assert not week.report(solo, 4000000, 2700000)
+    for pause in (week.MINUTE, 40 * week.MINUTE, week.DAY):
+        week.wait(pause)
+        left = r.score["left"] + 1000
+        assert not week.report(solo, left, 2700000)
+        # A few wrong digits right after a pause.
+        assert all(week.steady(solo, 400, 27, 10))
+        assert not week.report(solo, left, 2700000)
+        assert r.war == 1 and r.score["left"] == left
+    # In the next week a short or unstable misread is not enough. Two equal witnesses are.
+    week.wait(4 * week.DAY)
+    assert all(week.steady(solo, 900000, 700000, 10))
+    assert not week.report(solo, left, 2700000)
+    assert all(week.report(solo, 7000000 if i % 2 else 900, 800) for i in range(40))
+    assert r.war == 1 and r.score["left"] == left
+    assert week.report(solo, 900000, 700000)
+    assert not week.report(join(r, "other"), 900000, 700000)
+    assert r.war == 2 and len(r.history) == 1
+
+
+@pytest.mark.asyncio
+async def test_new_order_survives_the_late_switch_and_restart(week):
+    r = week.relay
+    solo, chief = join(r, "solo"), join(r, "chief", "officer")
+    assert not week.report(solo, 4000000, 2700000)
+    week.wait(6 * week.DAY)
+    assert not r.handle(chief, Command(seq=1, sentAt=week.clock[0], action="hold"), True)
+    await r.db.q.join()
+    # The saved time of the last score decides, so a restart in between changes nothing.
+    again = Relay(r.db)
+    await again.restore()
+    week.relay = again
+    solo = join(again, "solo")
+    assert week.steady(solo, 6000000, 5000000)[-1] is None
+    assert again.war == 2 and again.command["action"] == "hold"
+    await r.db.q.join()
+    last = Relay(r.db)
+    await last.restore()
+    assert last.war == 2 and last.command["action"] == "hold" and last.score == again.score
