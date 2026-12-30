@@ -22,6 +22,7 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.SystemClock
 import android.text.TextUtils
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
@@ -48,6 +49,9 @@ class ScanService : Service() {
         private const val NOTIFY = 403
         private const val WIDTH = .54f
         private const val ALPHA = .92f
+        private const val HEADING = 0xffa9d8ff.toInt()
+        private const val DONE = 0xff8df0a4.toInt()
+        private const val FAILED = 0xffff8a80.toInt()
         private val MOUNT_FIELDS = setOf(Resources.Field.MOUNT_EXTRA, Resources.Field.MOUNT_SAVE)
         private val SKILL_FIELDS = setOf(Resources.Field.EGG_EXTRA, Resources.Field.SKILL_SAVE)
         @Volatile var running = false
@@ -62,7 +66,7 @@ class ScanService : Service() {
         SKILL("스킬", ResourceReader.Screen.SKILL),
         PET("펫", ResourceReader.Screen.PET),
         PET_MERGE("펫 합성", ResourceReader.Screen.PET_MERGE, "모두 선택"),
-        TECH("기술 트리", ResourceReader.Screen.TECH),
+        TECH("녹색 물약", ResourceReader.Screen.TECH),
         MOUNT_BONUS("추가 탈것", ResourceReader.Screen.BONUS, "천천히 아래로"),
         EGG_BONUS("추가 알", ResourceReader.Screen.BONUS, "천천히 아래로"),
         SKILL_BONUS("스킬 소환", ResourceReader.Screen.BONUS, "천천히 아래로")
@@ -91,18 +95,17 @@ class ScanService : Service() {
     private var image: ResourceReader.Pixels? = null
 
     private var overlay: LinearLayout? = null
-    private lateinit var title: TextView
+    private val headings = ArrayList<TextView>()
     private val rows = HashMap<Step, TextView>()
     /** The nickname is read once. While one is saved it is not part of the scan. */
     private val steps by lazy { Step.entries.filter { it != Step.NAME || Resources.name(this).isEmpty() } }
     private val done: MutableMap<Step, String> = ConcurrentHashMap()
     private var open: ResourceReader.Screen? = null
     private var openCovered = false
-    private var lost = false
     /** What the last ticks saw. The window's text follows only when that stays the same for a while. */
-    private var seen: Triple<ResourceReader.Screen?, Boolean, Boolean> = Triple(null, false, false)
+    private var seen: Pair<ResourceReader.Screen?, Boolean> = null to false
     private var seenAt = 0L
-    private enum class Sent(val label: String) { SENDING("등록 중"), DONE("✓ 등록 완료"), FAILED("등록 실패") }
+    private enum class Sent { SENDING, DONE, FAILED }
     private var sent: Sent? = null
     private var sentValues: Map<Resources.Field, Long>? = null
     private var tries = 0
@@ -194,9 +197,7 @@ class ScanService : Service() {
         // An unchanged screen sends no new frame, so the last reading simply keeps ageing.
         val current = reading
         if (current?.screen != ResourceReader.Screen.BONUS) listed.clear()
-        // The three tabs at the bottom and the nickname and amounts at the top tell the screens apart.
-        val blind = current == null && window != null && image?.let { window.box.top < it.h * .25 || window.box.bottom > it.h * .6 } == true
-        handler.post { look(current?.screen, current?.covered == true, blind) }
+        handler.post { look(current?.screen, current?.covered == true) }
         // Until its place is known, a number under the window could be misread.
         if (current == null || held || window == null) return
         // What is still missing may only be on its way. Zero has to stay a little longer than a number.
@@ -224,16 +225,22 @@ class ScanService : Service() {
         register()
     }
 
-    /** With every step done the numbers go to the table by themselves, and again when one changes later. */
+    /**
+     * With both columns done the numbers go to the table by themselves, and the scan ends after that.
+     * With only one of them done the user ends it, which sends what was read and leaves the rest alone.
+     */
     private fun register() {
         if (destroyed || steps.any { it !in done } || Resources.values(this) == sentValues) return
         tries = 0
         handler.removeCallbacks(send)
+        handler.removeCallbacks(finish)
         // Items may still be getting selected in a merge list.
-        handler.postDelayed(send, 1500)
+        val merging = open == ResourceReader.Screen.PET_MERGE || open == ResourceReader.Screen.MOUNT_MERGE
+        handler.postDelayed(send, if (merging) 4000 else 1500)
     }
 
     private val send = Runnable { send() }
+    private val finish = Runnable { if (!destroyed) stopSelf() }
 
     private fun send() {
         if (destroyed || sent == Sent.SENDING) return
@@ -245,13 +252,13 @@ class ScanService : Service() {
             var message = ""
             val fine = Resources.upload(app) { message = it }
             handler.post {
-                // The first result is shown. Repeated failures stay visible in the title.
-                if (message.isNotEmpty() && (fine || tries == 0)) Toast.makeText(app, message, Toast.LENGTH_LONG).show()
+                if (message.isNotEmpty()) Toast.makeText(app, message, Toast.LENGTH_LONG).show()
                 if (destroyed) return@post
                 sent = if (fine) Sent.DONE else Sent.FAILED
                 if (fine) {
                     sentValues = values
-                    register()
+                    // A number changed meanwhile goes up first.
+                    if (Resources.values(this) == values) handler.postDelayed(finish, 2000) else register()
                 } else if (++tries < 3) handler.postDelayed(send, 10_000)
                 show()
             }
@@ -332,20 +339,34 @@ class ScanService : Service() {
         val box = LinearLayout(c).apply {
             orientation = LinearLayout.VERTICAL
             background = Ui.panel(c, Ui.SLATE, 12f, 2f)
-            setPadding(Ui.dp(c, 8f), Ui.dp(c, 6f), Ui.dp(c, 8f), Ui.dp(c, 8f))
+            setPadding(Ui.dp(c, 8f), Ui.dp(c, 4f), Ui.dp(c, 8f), Ui.dp(c, 5f))
         }
-        title = OutlineText(c).apply { setSingleLine(); steady(this); textSize = 14f; gravity = Gravity.CENTER; setPadding(0, Ui.dp(c, 4f), 0, Ui.dp(c, 4f)) }
         val part = { LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f) }
+        val width = (resources.displayMetrics.widthPixels * WIDTH).toInt()
+        val side = Ui.dp(c, 8f)
+        // Each heading stands over its column. Its size does not follow the font setting, so it always fits beside the button.
         val head = LinearLayout(c).apply { gravity = Gravity.CENTER_VERTICAL }
-        head.addView(title, part())
+        for ((i, name) in listOf("재화 등록", "기술 등록").withIndex()) {
+            val one = OutlineText(c).apply {
+                text = name
+                outline = 2f
+                setSingleLine()
+                steady(this)
+                setTextSize(TypedValue.COMPLEX_UNIT_DIP, 11.5f)
+                setTextColor(HEADING)
+            }
+            headings.add(one)
+            head.addView(one, if (i == 0) LinearLayout.LayoutParams(width / 2 - side, LinearLayout.LayoutParams.WRAP_CONTENT) else part())
+        }
         head.addView(Ui.button(c, "끝내기") {
             startActivity(Intent(c, MainActivity::class.java).putExtra("tab", MainActivity.SCAN)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
             stopSelf()
-        }.apply { textSize = 13f; minHeight = Ui.dp(c, 36f); minimumHeight = minHeight; setPadding(Ui.dp(c, 10f), 0, Ui.dp(c, 10f), Ui.dp(c, 4f)) },
+        }.apply { setTextSize(TypedValue.COMPLEX_UNIT_DIP, 11.5f); minWidth = 0; minimumWidth = 0; minHeight = Ui.dp(c, 30f); minimumHeight = minHeight; setPadding(Ui.dp(c, 5f), 0, Ui.dp(c, 5f), Ui.dp(c, 4f)) },
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         box.addView(head, Ui.row())
         // The left column goes down to the pets. The tech tree and what is inside it fill the right one.
+        // The rest of the window is kept low, so that it still ends above the summon button of the pets.
         val lists = LinearLayout(c)
         for (column in steps.partition { it < Step.TECH }.toList()) lists.addView(LinearLayout(c).apply {
             orientation = LinearLayout.VERTICAL
@@ -357,7 +378,7 @@ class ScanService : Service() {
             }, Ui.row(top = Ui.dp(c, 1f)))
         }, part())
         box.addView(lists, Ui.row())
-        val params = WindowManager.LayoutParams((resources.displayMetrics.widthPixels * WIDTH).toInt(), WindowManager.LayoutParams.WRAP_CONTENT,
+        val params = WindowManager.LayoutParams(width, WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT)
         params.alpha = ALPHA
         OverlayOptions.draggable(box, box, params, windows, "scanMiddle")
@@ -367,30 +388,30 @@ class ScanService : Service() {
     }
 
     /** Runs with every tick. A screen that is only passing by does not change the window. */
-    private fun look(screen: ResourceReader.Screen?, covered: Boolean, blind: Boolean) {
+    private fun look(screen: ResourceReader.Screen?, covered: Boolean) {
         val box = overlay ?: return
         val at = IntArray(2).also(box::getLocationOnScreen)
         frame = if (box.width > 0) ResourceReader.Box(at[0], at[1], at[0] + box.width, at[1] + box.height) else null
         held = box.tag == OverlayOptions.HELD
         val now = SystemClock.elapsedRealtime()
-        val next = Triple(screen, covered, blind)
+        val next = screen to covered
         if (next != seen) {
             seen = next
             seenAt = now
         }
         if (now - seenAt < if (screen == null) 2000 else 500) return
-        if (open == screen && openCovered == covered && lost == blind) return
+        if (open == screen && openCovered == covered) return
         open = screen
         openCovered = covered
-        lost = blind
         show()
     }
 
     /** Only text ever changes here. The window stays visible, in its place and at its size. */
     private fun show() {
         if (overlay == null) return
-        val head = sent?.label ?: if (lost) "창을 가운데로" else "재화 스캔 ${done.size}/${steps.size}"
-        if (title.text.toString() != head) title.text = head
+        // The headings never change their words. Green means that the table has the numbers, red that it failed.
+        val color = when (sent) { Sent.DONE -> DONE; Sent.FAILED -> FAILED; else -> HEADING }
+        for (one in headings) if (one.currentTextColor != color) one.setTextColor(color)
         for ((one, view) in rows) {
             val value = done[one]
             val text = when {
@@ -401,7 +422,7 @@ class ScanService : Service() {
             }
             if (view.text.toString() != text) {
                 view.text = text
-                view.setTextColor(if (value != null) 0xff8df0a4.toInt() else if (one.screen == open) Ui.GOLD else -1)
+                view.setTextColor(if (value != null) DONE else if (one.screen == open) Ui.GOLD else -1)
             }
         }
     }
@@ -410,6 +431,7 @@ class ScanService : Service() {
         destroyed = true
         running = false
         handler.removeCallbacks(send)
+        handler.removeCallbacks(finish)
         overlay?.let { runCatching { windows.removeView(it) } }
         overlay = null
         if (done.isNotEmpty()) {

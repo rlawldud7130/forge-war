@@ -442,15 +442,15 @@
     });
     g.restore();
   }
-  const SCAN = ['탈것 소환', '탈것 합성', '스킬', '펫', '펫 합성', '기술 트리', '추가 탈것', '추가 알', '스킬 소환'];
+  const SCAN = ['탈것 소환', '탈것 합성', '스킬', '펫', '펫 합성', '녹색 물약', '추가 탈것', '추가 알', '스킬 소환'];
   /** The app's own progress window. It stays at the left middle all the time. */
   function checklist(count) {
     const w = PW * 0.54,
       x = X + 2,
       y = Y + 134;
     box(x, y, w, 67, 6, '#3d4c63f2', 1.8);
-    text(count < SCAN.length ? `재화 스캔 ${count}/${SCAN.length}` : '✓ 등록 완료', x + 31, y + 11, 8.2, '#fff', 'center', 1.8);
-    button('끝내기', x + w - 34, y + 3, 31, 15, BLUE, 0, 7.6);
+    button('끝내기', x + w - 24, y + 3, 22.5, 15, BLUE, 0, 6.2);
+    ['재화 등록', '기술 등록'].forEach((name, i) => text(name, x + 5 + i * 42, y + 11, 6.4, count < SCAN.length ? '#a9d8ff' : '#8df0a4', 'left', 1.6));
     SCAN.forEach((name, i) =>
       text((i < count ? '✓ ' : '· ') + name, x + 5 + Math.floor(i / 5) * 46, y + 25 + (i % 5) * 9, 7.6, i < count ? '#8df0a4' : '#fff', 'left'),
     );
@@ -658,7 +658,7 @@
           });
           if (p < 0.7) finger(X + 26 + (i % 5) * 31.5, Y + 152 + Math.floor(i / 5) * 32, 0.6);
         }],
-        ['기술 트리 탭을 엽니다.', (p) => {
+        ['기술 트리 탭을 엽니다. 녹색 물약을 읽습니다.', (p) => {
           phone(() => {
             tech();
             mark(2, 35, 48, 17, p);
@@ -675,12 +675,12 @@
           });
           if (q < 0.65) finger(X + 52, mix(Y + 230, Y + 130, go), 0.7);
         }],
-        ['항목이 모두 ✓가 되면 재화표에 바로 등록됩니다. 전에 올린 숫자는 새 숫자로 바뀝니다. 끝내기를 누르면 앱으로 돌아갑니다.', (p) => {
+        ['재화 등록과 기술 등록이 모두 ✓가 되면 재화표에 등록하고 창이 닫힙니다. 하나만 읽었으면 끝내기를 눌러 등록합니다. 읽지 않은 숫자는 그대로 둡니다.', (p) => {
           const t = tap(p, X + PW * 0.54 - 16, Y + 145, 0.02, 0.24);
           phone(() => {
             if (!t.done) {
               home();
-              checklist(9);
+              checklist(5);
               return;
             }
             app('재화 스캔', 1, () => {
