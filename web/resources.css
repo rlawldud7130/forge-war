@@ -94,8 +94,11 @@ dialog {
 }
 .totals {
   display: grid;
-  grid-template-columns: 1fr auto;
+  grid-template-columns: 1fr 1fr;
   gap: 10px;
+}
+.total:first-child {
+  grid-column: 1 / -1;
 }
 .total {
   display: grid;
@@ -306,6 +309,9 @@ td small {
 td.points {
   font-size: 19px;
 }
+tr.away td {
+  color: #8d949d;
+}
 td.none {
   color: #8d949d;
 }
@@ -458,6 +464,12 @@ input {
   margin: 0;
 }
 @media (min-width: 640px) {
+  .totals {
+    grid-template-columns: 1fr 120px 120px;
+  }
+  .total:first-child {
+    grid-column: auto;
+  }
   .fields.four {
     grid-template-columns: repeat(4, 1fr);
   }
