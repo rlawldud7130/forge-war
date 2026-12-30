@@ -63,13 +63,7 @@ p {
 }
 .enter {
   display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 10px;
 }
-.in-app .enter {
-  grid-template-columns: 1fr;
-}
-.in-app .enter a,
 .in-app .web-only,
 .in-app .top a {
   display: none;
