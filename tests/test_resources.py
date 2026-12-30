@@ -104,6 +104,24 @@ def test_table_ownership_and_officer_rights(tmp_path):
         assert post("/estimate", guest, petMerge=2).json()["points"] == 3500
 
 
+def test_web_device_key_survives_cleared_storage(tmp_path):
+    with TestClient(create_app(params(tmp_path))) as c:
+        guest = token(c)
+
+        def device(**body):
+            return c.post("/api/resources/device", json=body, headers=guest)
+
+        assert c.post("/api/resources/device", json={}).status_code == 401
+        assert device(key="short").status_code == 422
+        # A key made before this address existed is kept, and comes back once the page forgot it.
+        first = device(key=KEY)
+        assert first.json()["key"] == KEY and "HttpOnly" in first.headers["set-cookie"]
+        assert device().json()["key"] == KEY
+        c.cookies.clear()
+        fresh = device().json()["key"]
+        assert fresh != KEY and len(fresh) == 48 and device().json()["key"] == fresh
+
+
 def test_short_address_is_allowed(tmp_path):
     with TestClient(create_app(params(tmp_path))) as c:
 
