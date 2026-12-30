@@ -20,8 +20,9 @@ object OverlayOptions {
     const val TOP = "top"
     private fun prefs(c: Context) = c.getSharedPreferences("overlay", Context.MODE_PRIVATE)
     private fun Context.dp(n: Int) = (resources.displayMetrics.density * n).roundToInt()
+    /** The result puts the window back in its place, for example after its tag has changed. */
     @Suppress("ClickableViewAccessibility")
-    fun draggable(window: View, handle: View, params: WindowManager.LayoutParams, wm: WindowManager, key: String) {
+    fun draggable(window: View, handle: View, params: WindowManager.LayoutParams, wm: WindowManager, key: String): () -> Unit {
         val c = window.context
         val p = prefs(c)
         val slop = ViewConfiguration.get(c).scaledTouchSlop
@@ -60,14 +61,12 @@ object OverlayOptions {
         }
         fun restore() {
             val bounds = limits()
-            val x = (bounds.first * p.getFloat(xKey,when(key) { "status" -> 0f; "score", "scan" -> 1f; else -> .5f })).roundToInt()
+            val x = (bounds.first * p.getFloat(xKey,when(key) { "status" -> 0f; "score", "scanTop" -> 1f; else -> .5f })).roundToInt()
             val y = when {
                 window.tag == TOP -> 0
                 p.contains(yKey) -> (bounds.second * p.getFloat(yKey,0f)).roundToInt()
                 // Above the score digits, which must stay readable for the capture.
                 key == "command" -> (bounds.second * .96f).roundToInt()
-                // Between the panels and buttons whose numbers are read.
-                key == "scan" -> (bounds.second * .45f).roundToInt()
                 else -> 0
             }
             move(x, y, bounds)
@@ -115,6 +114,7 @@ object OverlayOptions {
             }
             true
         }
+        return ::restore
     }
 
     fun opacity(c: Context) = prefs(c).getInt("opacity", 78).coerceIn(25, 78) / 100f
@@ -190,7 +190,7 @@ object OverlayOptions {
         slider("opacity","불투명도",25,78,78)
         section.addView(Ui.button(c, "창 위치 초기화", Ui.SLATE_LIGHT) {
                 p.edit().remove("statusDragX").remove("statusDragY").remove("scoreDragX").remove("scoreDragY")
-                    .remove("commandDragX").remove("commandDragY").remove("scanDragX").remove("scanDragY").apply()
+                    .remove("commandDragX").remove("commandDragY").remove("scanTopDragX").remove("scanTopDragY").apply()
                 apply()
         })
         return root

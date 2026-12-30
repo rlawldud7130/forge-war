@@ -22,6 +22,7 @@ internal class ScanPage(private val host: Activity, private val scan: () -> Unit
     private val points = Ui.text(host, "—", 30f).apply { gravity = Gravity.CENTER }
     private val parts = Ui.text(host, "", 13f, Ui.MUTED).apply { gravity = Gravity.CENTER; setLineSpacing(0f, 1.2f) }
     private val days = (1..5).map { Ui.text(host, "—", 12f).apply { gravity = Gravity.CENTER; maxLines = 1 } }
+    private val ranks = Resources.RANKS.keys.associateWith { Ui.text(host, "—", 15f, Ui.MUTED) }
     private val name = Ui.input(host, "게임 닉네임").apply {
         filters = arrayOf(android.text.InputFilter.LengthFilter(20))
         setText(Resources.name(host))
@@ -57,6 +58,12 @@ internal class ScanPage(private val host: Activity, private val scan: () -> Unit
         result.addView(parts, Ui.row(top = Ui.dp(host, 6f)))
         result.addView(Ui.text(host, "일차별 점수는 그날 모두 썼을 때의 값입니다. 합계에는 같은 재화를 한 번만 더합니다.", 12f, Ui.MUTED)
             .apply { gravity = Gravity.CENTER }, Ui.row(top = Ui.dp(host, 6f)))
+        result.addView(Ui.text(host, "승천", 14f, Ui.MUTED), Ui.row(top = gap))
+        for ((screen, view) in ranks) result.addView(LinearLayout(host).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            addView(Ui.text(host, Resources.RANKS.getValue(screen), 15f), LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+            addView(view)
+        }, Ui.row(top = Ui.dp(host, 4f)))
         for (field in Resources.Field.entries) {
             val input = Ui.input(host, "").apply {
                 gravity = Gravity.END or Gravity.CENTER_VERTICAL
@@ -112,6 +119,13 @@ internal class ScanPage(private val host: Activity, private val scan: () -> Unit
         if (shown == Resources.version) return
         shown = Resources.version
         val values = Resources.values(host)
+        val found = Resources.ranks(host)
+        for ((screen, view) in ranks) {
+            val rank = found[screen]
+            view.text = if (rank == null) "—" else listOfNotNull(rank.level?.let { "Lv. $it" } ?: "최대", "별 ${rank.stars}개",
+                if (rank.waiting) "승천 대기" else null).joinToString(" · ")
+            view.setTextColor(if (rank == null) Ui.MUTED else if (rank.waiting) Ui.DANGER else Ui.INK)
+        }
         if (name.text.isBlank()) name.setText(Resources.name(host))
         filling = true
         for ((field, input) in inputs) {

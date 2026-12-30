@@ -108,6 +108,27 @@ internal object Resources {
         version++
     }
 
+    /** Whose summon level is read, by the key it is stored under. */
+    val RANKS = linkedMapOf(ResourceReader.Screen.SKILL to "스킬", ResourceReader.Screen.PET to "펫", ResourceReader.Screen.MOUNT to "탈것")
+
+    /** Level zero stands for the highest one, which the game shows without a number. Ranks stay on this phone. */
+    @Synchronized
+    fun addRank(c: Context, screen: ResourceReader.Screen, rank: ResourceReader.Rank) {
+        if (screen !in RANKS || ranks(c)[screen] == rank) return
+        prefs(c).edit().putString("rank$screen", "${rank.level ?: 0}/${rank.stars}").apply()
+        version++
+    }
+
+    @Synchronized
+    fun ranks(c: Context): Map<ResourceReader.Screen, ResourceReader.Rank> {
+        val out = LinkedHashMap<ResourceReader.Screen, ResourceReader.Rank>()
+        for (screen in RANKS.keys) {
+            val part = prefs(c).getString("rank$screen", "").orEmpty().split("/").mapNotNull { it.toIntOrNull() }
+            if (part.size == 2) out[screen] = ResourceReader.Rank(part[0].takeIf { it > 0 }, part[1])
+        }
+        return out
+    }
+
     fun json(values: Map<Field, Long>) = JSONObject().apply {
         values.forEach { (field, value) -> put(field.key, value) }
         if (Field.SKILL_COST in values) put("skillCount", 5)

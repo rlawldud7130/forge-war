@@ -21,6 +21,7 @@ import android.os.HandlerThread
 import android.os.IBinder
 import android.os.Looper
 import android.os.SystemClock
+import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
@@ -43,6 +44,8 @@ class ScanService : Service() {
         const val STOP = "kr.forgewar.SCAN_STOP"
         private const val CHANNEL = "forge-scan"
         private const val NOTIFY = 403
+        /** At the top right it stays clear of the nickname and the amounts, which end at 42% of the width. */
+        private const val WIDTH = .54f
         @Volatile var running = false
             private set
     }
@@ -85,7 +88,7 @@ class ScanService : Service() {
     private val rows = HashMap<Step, TextView>()
     private val done = HashMap<Step, String>()
     private var open: ResourceReader.Screen? = null
-    private var finish: TextView? = null
+    private var place: (() -> Unit)? = null
     private var docked = false
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -166,8 +169,11 @@ class ScanService : Service() {
         val step = Step.entries.first { it.screen == current.screen }
         if (current.screen == ResourceReader.Screen.BONUS) readBonus(now)
         else if (current.screen == ResourceReader.Screen.HOME) readName(now)
-        else if (current != saved && current.values.isNotEmpty()) {
+        else if (current != saved && (current.values.isNotEmpty() || current.rank != null)) {
             saved = current
+            // Level and stars are read along the way. They are not a step of the list.
+            current.rank?.let { Resources.addRank(this, current.screen, it) }
+            if (current.values.isEmpty()) return
             val found = Resources.convert(current.values)
             Resources.add(this, found)
             mark(step, String.format(Locale.US, "%,d", found.values.first()))
@@ -201,7 +207,7 @@ class ScanService : Service() {
             val all = Resources.values(this)
             fun put(step: Step, extra: Resources.Field?, save: Resources.Field?) {
                 if (found.keys.none { it == extra || it == save }) return
-                mark(step, listOfNotNull(all[extra]?.let { "+$it%" }, all[save]?.let { "-$it%" }).joinToString(" "))
+                mark(step, listOfNotNull(all[extra]?.let { "+$it%" }, all[save]?.let { "-$it%" }).joinToString("/"))
             }
             put(Step.MOUNT_BONUS, Resources.Field.MOUNT_EXTRA, Resources.Field.MOUNT_SAVE)
             put(Step.EGG_BONUS, Resources.Field.EGG_EXTRA, null)
@@ -243,18 +249,28 @@ class ScanService : Service() {
             background = Ui.panel(c, Ui.SLATE, 12f, 2f)
             setPadding(Ui.dp(c, 8f), Ui.dp(c, 6f), Ui.dp(c, 8f), Ui.dp(c, 8f))
         }
-        title = OutlineText(c).apply { textSize = 14f; gravity = Gravity.CENTER; setPadding(0, Ui.dp(c, 4f), 0, Ui.dp(c, 6f)) }
-        box.addView(title, Ui.row())
-        for (step in Step.entries) box.addView(Ui.text(c, "", 12f, -1).also { rows[step] = it }, Ui.row(top = Ui.dp(c, 2f)))
-        box.addView(Ui.button(c, "끝내기") {
+        title = OutlineText(c).apply { textSize = 14f; gravity = Gravity.CENTER; setPadding(0, Ui.dp(c, 4f), 0, Ui.dp(c, 4f)) }
+        val part = { LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f) }
+        val head = LinearLayout(c).apply { gravity = Gravity.CENTER_VERTICAL }
+        head.addView(title, part())
+        head.addView(Ui.button(c, "끝내기") {
             startActivity(Intent(c, MainActivity::class.java).putExtra("tab", MainActivity.SCAN)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
             stopSelf()
-        }.apply { textSize = 14f; minHeight = Ui.dp(c, 44f); finish = this }, Ui.row(top = Ui.dp(c, 8f)))
-        val params = WindowManager.LayoutParams(Ui.dp(c, 126f), WindowManager.LayoutParams.WRAP_CONTENT,
+        }.apply { textSize = 13f; minHeight = Ui.dp(c, 36f); minimumHeight = minHeight; setPadding(Ui.dp(c, 10f), 0, Ui.dp(c, 10f), Ui.dp(c, 4f)) },
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        box.addView(head, Ui.row())
+        for (pair in Step.entries.chunked(2)) box.addView(LinearLayout(c).apply {
+            for (step in pair) addView(Ui.text(c, "", 11f, -1).also {
+                it.setSingleLine()
+                it.ellipsize = TextUtils.TruncateAt.END
+                rows[step] = it
+            }, part())
+        }, Ui.row(top = Ui.dp(c, 1f)))
+        val params = WindowManager.LayoutParams((resources.displayMetrics.widthPixels * WIDTH).toInt(), WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT)
         params.alpha = .92f
-        OverlayOptions.draggable(box, title, params, windows, "scan")
+        place = OverlayOptions.draggable(box, title, params, windows, "scanTop")
         windows.addView(box, params)
         overlay = box
         show(null)
@@ -262,13 +278,12 @@ class ScanService : Service() {
 
     private fun show(screen: ResourceReader.Screen?) {
         val box = overlay ?: return
-        // The bonus list runs under this window, so it shrinks and waits at the top until everything there is read.
+        // A bonus list runs under a window that was dragged down, so it waits at the top until everything there is read.
         val bonus = screen == ResourceReader.Screen.BONUS && Step.entries.any { it.screen == screen && it !in done }
         if (bonus != docked) {
             docked = bonus
             box.tag = if (bonus) OverlayOptions.TOP else null
-            finish?.visibility = if (bonus) View.GONE else View.VISIBLE
-            for ((one, view) in rows) view.visibility = if (bonus && one.screen != screen) View.GONE else View.VISIBLE
+            place?.invoke()
         }
         open = screen
         val head = "재화 스캔 ${done.size}/${Step.entries.size}"
