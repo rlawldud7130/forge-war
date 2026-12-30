@@ -52,14 +52,15 @@ class ScanService : Service() {
             private set
     }
 
+    /** In the order the screens follow each other in the game: over the main screen, then the tabs from left to right. */
     private enum class Step(val label: String, val screen: ResourceReader.Screen, val hint: String = "읽는 중") {
         NAME("닉네임", ResourceReader.Screen.HOME),
+        MOUNT("탈것 소환", ResourceReader.Screen.MOUNT),
+        MOUNT_MERGE("탈것 합성", ResourceReader.Screen.MOUNT_MERGE, "모두 선택"),
         SKILL("스킬", ResourceReader.Screen.SKILL),
         PET("펫", ResourceReader.Screen.PET),
-        TECH("기술 트리", ResourceReader.Screen.TECH),
-        MOUNT("탈것 소환", ResourceReader.Screen.MOUNT),
         PET_MERGE("펫 합성", ResourceReader.Screen.PET_MERGE, "모두 선택"),
-        MOUNT_MERGE("탈것 합성", ResourceReader.Screen.MOUNT_MERGE, "모두 선택"),
+        TECH("기술 트리", ResourceReader.Screen.TECH),
         MOUNT_BONUS("추가 탈것", ResourceReader.Screen.BONUS, "아래로"),
         EGG_BONUS("추가 알", ResourceReader.Screen.BONUS, "아래로"),
         SKILL_BONUS("스킬 소환", ResourceReader.Screen.BONUS, "아래로")
@@ -266,14 +267,17 @@ class ScanService : Service() {
         }.apply { textSize = 13f; minHeight = Ui.dp(c, 36f); minimumHeight = minHeight; setPadding(Ui.dp(c, 10f), 0, Ui.dp(c, 10f), Ui.dp(c, 4f)) },
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         box.addView(head, Ui.row())
-        for (pair in steps.chunked(2)) box.addView(LinearLayout(c).apply {
-            for (step in pair) addView(Ui.text(c, "", 11f, -1).also {
+        // The left column goes down to the pets. The tech tree and what is inside it fill the right one.
+        val lists = LinearLayout(c)
+        for (column in steps.partition { it < Step.TECH }.toList()) lists.addView(LinearLayout(c).apply {
+            orientation = LinearLayout.VERTICAL
+            for (step in column) addView(Ui.text(c, "", 11f, -1).also {
                 it.setSingleLine()
                 it.ellipsize = TextUtils.TruncateAt.END
                 rows[step] = it
-            }, part())
-            if (pair.size == 1) addView(View(c), part())
-        }, Ui.row(top = Ui.dp(c, 1f)))
+            }, Ui.row(top = Ui.dp(c, 1f)))
+        }, part())
+        box.addView(lists, Ui.row())
         val params = WindowManager.LayoutParams((resources.displayMetrics.widthPixels * WIDTH).toInt(), WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT)
         params.alpha = .92f
