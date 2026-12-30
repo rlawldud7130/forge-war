@@ -71,6 +71,8 @@ try {
     Adb shell appops set $App SYSTEM_ALERT_WINDOW allow
     Adb shell appops set $App PROJECT_MEDIA allow
     Adb shell settings put secure immersive_mode_confirmations confirmed | Out-Null
+    # The last run ended offline, and the emulator remembers that.
+    Adb shell cmd connectivity airplane-mode disable | Out-Null
     # On the home network the public address is only reachable through the app's home route.
     $Prefs = Join-Path $env:TEMP 'forge-tour-prefs.xml'
     [IO.File]::WriteAllText($Prefs, '<map><boolean name="preferHomeWifi" value="true"/></map>')
