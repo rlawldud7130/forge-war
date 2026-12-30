@@ -14,24 +14,26 @@
     },
     UNITS = { skill: '회', mount: '회', eggShell: '개' },
     DAYS = [1, 2, 3, 4, 5],
+    // Shortened in the table. Points stay whole.
+    AMOUNTS = new Set(['skill', 'eggShell', 'petMerge', 'mount', 'mountMerge', 'greenPotion']),
     // Grouped by the game screen that shows the numbers. The last item marks amounts the game shortens to 26.1k.
     GROUPS = [
       ['스킬', 'ticket', '스킬 화면에 있습니다.', [
         ['skillTicket', '스킬 티켓', true],
         ['skillCost', '스킬 5회 비용'],
       ]],
+      ['펫과 알', 'pet', '펫 화면과 펫 합성 화면에 있습니다.', [
+        ['eggShell', '알껍질', true],
+        ['eggCost', '알 1회 비용'],
+        ['petMerge', '합칠 펫과 알 수'],
+      ]],
       ['탈것', 'mount', '탈것 소환 화면과 탈것 합성 화면에 있습니다.', [
         ['mountKey', '태엽', true],
         ['mountCost', '탈것 1회 비용'],
         ['mountMerge', '합칠 탈것 수'],
       ]],
-      ['펫과 알', 'pet', '펫 화면과 펫 합성 화면에 있습니다.', [
-        ['petMerge', '합칠 펫과 알 수'],
-        ['eggShell', '알껍질', true],
-        ['eggCost', '알 1회 비용'],
-      ]],
       ['기술', 'potion', '기술 트리 화면에 있습니다.', [['greenPotion', '녹색 물약', true]]],
-      ['총 보너스 (선택)', 'star', '기술 트리의 총 보너스 목록에 있습니다. 소환 비용을 적었다면 할인은 비워 두세요.', [
+      ['총 보너스 (선택)', 'star', '기술 트리의 총 보너스 목록에 있습니다. 모두 비워 두면 15%로 계산합니다.', [
         ['mountExtra', '추가 탈것 소환 (%)'],
         ['mountDiscount', '탈것 비용 할인 (%)'],
         ['eggExtra', '추가 알 소환 (%)'],
@@ -137,6 +139,11 @@
     }
   }
   const digits = (n) => Number(n).toLocaleString('en-US');
+  /** 26,150 becomes 26.1k. Like the game it rounds down, so nobody seems to have more than they do. */
+  function short(n) {
+    if (n < 1000) return digits(n);
+    return (Math.floor(n / 100) / 10).toLocaleString('en-US', { maximumFractionDigits: 1 }) + 'k';
+  }
   function age(at) {
     const minutes = Math.max(0, Math.floor((view.serverAt - at) / 60000));
     if (minutes < 1) return '방금';
@@ -169,6 +176,8 @@
   function sorted() {
     const value = (row) => (sort.key === 'name' ? row.name : (row.cells[sort.key]?.value ?? -1));
     return [...view.rows].sort((a, b) => {
+      // Whoever has not entered this week's numbers yet comes last, whatever the order.
+      if (a.registered !== b.registered) return a.registered ? -1 : 1;
       const x = value(a),
         y = value(b),
         order = typeof x === 'string' ? x.localeCompare(y, 'ko') : x - y;
@@ -214,18 +223,25 @@
           name = view.officer
             ? make('button', { type: 'button', className: 'name', textContent: row.name, onclick: () => manage(row) })
             : make('span', { className: 'name', textContent: row.name }),
-          rank = make('span', { className: 'rank r' + (sort.key === 'points' && sort.down ? i + 1 : 0), textContent: i + 1 });
+          rank = make('span', {
+            className: 'rank r' + (row.registered && sort.key === 'points' && sort.down ? i + 1 : 0),
+            textContent: row.registered ? i + 1 : '–',
+          });
+        tr.classList.toggle('away', !row.registered);
         tr.append(make('td', {}, make('div', { className: 'who' }, rank, name)));
+        if (!row.registered && !row.cells.points) name.textContent += ' (미등록)';
         for (const { key } of view.columns) {
           const cell = row.cells[key] || {},
             td = make('td', { className: key === 'points' ? 'points' : '' });
           if (cell.value == null) {
-            td.textContent = '—';
+            td.textContent = key === 'points' && !row.registered ? '미등록' : '—';
             td.classList.add('none');
           } else if (key === 'at') td.textContent = age(cell.value);
           else {
-            td.textContent = digits(cell.value);
+            td.textContent = AMOUNTS.has(key) ? short(cell.value) : digits(cell.value);
+            if (AMOUNTS.has(key)) td.title = digits(cell.value);
             const notes = [];
+            if (cell.assumed) notes.push('보너스 ' + cell.assumed + '%로 계산');
             if (UNITS[key] && cell.count != null) notes.push(digits(cell.count) + UNITS[key]);
             if (cell.points !== undefined) notes.push(digits(cell.points) + '점');
             if (notes.length) td.append(make('small', { textContent: notes.join(' · ') }));
@@ -242,8 +258,10 @@
       view.columns.some((c) => c.key === key) ? digits(view.rows.reduce((sum, r) => sum + (r.cells[key].value || 0), 0)) : '—';
     $('sumPoints').textContent = total('points');
     showDays('sumDays', (day) => total('day' + day));
-    $('sumPeople').textContent = view.rows.length + '명';
-    $('mineBtn').textContent = view.rows.some((r) => r.name === mine) ? '내 재화 수정' : '내 재화 입력';
+    const people = view.rows.filter((r) => r.registered).length;
+    $('sumPeople').textContent = people + '명';
+    $('sumMissing').textContent = Math.max(0, view.members - people) + '명';
+    $('mineBtn').textContent = view.rows.some((r) => r.name === mine && r.registered) ? '내 재화 수정' : '내 재화 입력';
     $('officerBtn').textContent = view.officer ? '간부 로그아웃' : '간부 로그인';
     $('officerBtn').hidden = Boolean(app && view.officer);
     $('officerPanel').hidden = !view.officer;
@@ -271,7 +289,11 @@
   }
   async function load(quiet) {
     try {
-      view = await api('/api/resources');
+      const next = await api('/api/resources');
+      // The web is deployed up to an hour before the server. An older one sends neither of these.
+      for (const row of next.rows) row.registered ??= true;
+      next.members ??= 50;
+      view = next;
       render();
     } catch (e) {
       if (!view) $('empty').textContent = e.message;
