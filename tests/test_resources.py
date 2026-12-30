@@ -91,10 +91,13 @@ def test_short_address_is_allowed(tmp_path):
             return c.post("/api/guest", json={}, headers=dict(Origin=origin)).status_code
 
         assert status("http://testserver") == 200
-        assert status("https://nddhub.link") == 200
-        assert status("https://nddhub.link.example.com") == 403
-        assert "wss://nddhub.link" in c.get("/").headers["content-security-policy"]
+        assert status("https://forge.nddhub.link") == 200
+        # Other sites on the same domain stay separate.
+        assert status("https://nddhub.link") == 403
+        assert status("https://wiki.nddhub.link") == 403
+        assert status("https://forge.nddhub.link.example.com") == 403
+        assert "wss://forge.nddhub.link" in c.get("/").headers["content-security-policy"]
         session = c.post("/api/guest", json={}).json()["token"]
-        with settled_websocket(c, "/ws", headers=dict(Origin="https://nddhub.link")) as ws:
+        with settled_websocket(c, "/ws", headers=dict(Origin="https://forge.nddhub.link")) as ws:
             ws.send_json(dict(type="auth", token=session, tx=False, rx=True))
             assert ws.receive_json()["type"] == "hello"

@@ -39,7 +39,8 @@ from .store import Store, digest
 ROOT = Path(__file__).resolve().parent.parent
 BOARD_PARENT = "https://gptjyp-ops.github.io"
 # The short address reaches the same relay through Cloudflare. PUBLIC_ORIGIN stays the direct one.
-EXTRA_ORIGINS = ("https://nddhub.link", "https://www.nddhub.link")
+# Other sites live on other nddhub.link names, so only this exact name is allowed.
+EXTRA_ORIGINS = ("https://forge.nddhub.link",)
 
 
 class Limit:
