@@ -45,7 +45,7 @@ class ScanService : Service() {
         private const val CHANNEL = "forge-scan"
         private const val NOTIFY = 403
         private const val WIDTH = .54f
-        /** These screens show their amount at the top left, under the window. Their tabs are at the bottom and stay visible. */
+        /** These screens show their amount at the top left, where the window may have been dragged. Their tabs are at the bottom and stay visible. */
         private val COVERED = setOf(ResourceReader.Screen.SKILL, ResourceReader.Screen.PET, ResourceReader.Screen.TECH)
         private const val HIDE_MS = 2500L
         @Volatile var running = false
@@ -281,7 +281,7 @@ class ScanService : Service() {
         val params = WindowManager.LayoutParams((resources.displayMetrics.widthPixels * WIDTH).toInt(), WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT)
         params.alpha = .92f
-        place = OverlayOptions.draggable(box, title, params, windows, "scanLeft")
+        place = OverlayOptions.draggable(box, title, params, windows, "scanMiddle")
         windows.addView(box, params)
         overlay = box
         show(null)
@@ -293,8 +293,8 @@ class ScanService : Service() {
         val bonus = screen == ResourceReader.Screen.BONUS && steps.any { it.screen == screen && it !in done }
         val tag = when {
             bonus -> OverlayOptions.TOP
-            // The nickname is at the top left too, so the window waits on the other side until it is known.
-            Step.NAME in steps && Step.NAME !in done -> OverlayOptions.RIGHT
+            // A window that was dragged to the top would cover the nickname, so it stays in the middle until that is known.
+            Step.NAME in steps && Step.NAME !in done -> OverlayOptions.MIDDLE
             else -> null
         }
         if (tag != box.tag) {
@@ -305,7 +305,7 @@ class ScanService : Service() {
             visit = screen
             handler.removeCallbacks(showAgain)
             // Out of the way for a moment at every visit, until the amount has been read.
-            if (screen in COVERED && covers(box)) {
+            if (screen in COVERED && covers(box, screen)) {
                 box.visibility = View.INVISIBLE
                 handler.postDelayed(showAgain, HIDE_MS)
             } else showAgain.run()
@@ -327,10 +327,11 @@ class ScanService : Service() {
         }
     }
 
-    private fun covers(box: View): Boolean {
+    private fun covers(box: View, screen: ResourceReader.Screen?): Boolean {
         val at = IntArray(2).also(box::getLocationOnScreen)
         val width = resources.displayMetrics.widthPixels
-        return at[0] < width * .3f && at[1] < width * .4f
+        // The price of a pet is on a button in the middle of the screen, under the usual place of the window.
+        return at[0] < width * .3f && (at[1] < width * .4f || screen == ResourceReader.Screen.PET)
     }
 
     override fun onDestroy() {
