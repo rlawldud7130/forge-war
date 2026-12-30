@@ -100,7 +100,8 @@ try {
             Shot "scan-$($File.BaseName)"
             Adb shell rm "/data/local/tmp/$($File.Name)"
         }
-        Tap '끝내기' | Out-Null
+        # The floating window is not part of the accessibility dump, so its default place is used.
+        Adb shell input tap 911 1204 | Out-Null
         Start-Sleep 4
         Shot 'scan9'
         Adb shell input swipe 540 1800 540 500 300
