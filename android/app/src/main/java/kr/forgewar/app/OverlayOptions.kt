@@ -16,15 +16,12 @@ import kotlin.math.roundToInt
 
 /** Position is relative to the usable display. Only a completed drag is persisted. */
 object OverlayOptions {
-    /** Set as a window's tag to keep it at the top edge until the tag is removed. */
-    const val TOP = "top"
-    /** The same for the middle of the left edge. */
-    const val MIDDLE = "middle"
+    /** A window has this tag while a finger holds it. */
+    const val HELD = "held"
     private fun prefs(c: Context) = c.getSharedPreferences("overlay", Context.MODE_PRIVATE)
     private fun Context.dp(n: Int) = (resources.displayMetrics.density * n).roundToInt()
-    /** The result puts the window back in its place, for example after its tag has changed. */
     @Suppress("ClickableViewAccessibility")
-    fun draggable(window: View, handle: View, params: WindowManager.LayoutParams, wm: WindowManager, key: String): () -> Unit {
+    fun draggable(window: View, handle: View, params: WindowManager.LayoutParams, wm: WindowManager, key: String) {
         val c = window.context
         val p = prefs(c)
         val slop = ViewConfiguration.get(c).scaledTouchSlop
@@ -63,11 +60,8 @@ object OverlayOptions {
         }
         fun restore() {
             val bounds = limits()
-            val x = if (window.tag == MIDDLE) 0
-                else (bounds.first * p.getFloat(xKey,when(key) { "status", "scanMiddle" -> 0f; "score" -> 1f; else -> .5f })).roundToInt()
+            val x = (bounds.first * p.getFloat(xKey,when(key) { "status", "scanMiddle" -> 0f; "score" -> 1f; else -> .5f })).roundToInt()
             val y = when {
-                window.tag == TOP -> 0
-                window.tag == MIDDLE -> bounds.second / 2
                 p.contains(yKey) -> (bounds.second * p.getFloat(yKey,0f)).roundToInt()
                 // Above the score digits, which must stay readable for the capture.
                 key == "command" -> (bounds.second * .96f).roundToInt()
@@ -81,9 +75,11 @@ object OverlayOptions {
             if (pointer == -1 && (r-l != oldR-oldL || b-t != oldB-oldT)) restore()
         }
         handle.setOnTouchListener { _, e ->
+            if (e.actionMasked != MotionEvent.ACTION_DOWN && e.actionMasked != MotionEvent.ACTION_MOVE) window.tag = null
             when(e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     pointer = e.getPointerId(0)
+                    window.tag = HELD
                     downX = e.rawX
                     downY = e.rawY
                     initialX = params.x
@@ -119,7 +115,6 @@ object OverlayOptions {
             }
             true
         }
-        return ::restore
     }
 
     fun opacity(c: Context) = prefs(c).getInt("opacity", 78).coerceIn(25, 78) / 100f
