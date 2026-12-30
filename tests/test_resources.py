@@ -2,7 +2,7 @@ from fastapi.testclient import TestClient
 
 from server.main import create_app
 from server.resources import estimate
-from tests.test_relay import params
+from tests.test_relay import params, settled_websocket
 
 SCAN = dict(skillTicket=26100, skillCost=160, skillCount=5, mountKey=18600, mountCost=42)
 SCAN |= dict(mountCount=1, mountExtra=30, petMerge=123, mountMerge=0, eggShell=7, greenPotion=29)
@@ -95,6 +95,6 @@ def test_short_address_is_allowed(tmp_path):
         assert status("https://nddhub.link.example.com") == 403
         assert "wss://nddhub.link" in c.get("/").headers["content-security-policy"]
         session = c.post("/api/guest", json={}).json()["token"]
-        with c.websocket_connect("/ws", headers=dict(Origin="https://nddhub.link")) as ws:
+        with settled_websocket(c, "/ws", headers=dict(Origin="https://nddhub.link")) as ws:
             ws.send_json(dict(type="auth", token=session, tx=False, rx=True))
             assert ws.receive_json()["type"] == "hello"

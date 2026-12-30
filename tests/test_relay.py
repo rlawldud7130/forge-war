@@ -289,7 +289,8 @@ def test_only_public_board_allows_clan_manager_frame(tmp_path):
         policy = board.headers["content-security-policy"]
         assert policy.count("frame-ancestors") == 1
         assert f"frame-ancestors {parent};" in policy
-        assert "connect-src 'self' ws://testserver;" in policy
+        addresses = "ws://testserver wss://nddhub.link wss://www.nddhub.link"
+        assert f"connect-src 'self' {addresses};" in policy
         assert "access-control-allow-origin" not in board.headers
         blocked = [
             client.get("/admin"),
