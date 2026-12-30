@@ -1160,11 +1160,12 @@ td {
 }
 .officer-add {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
   margin-top: 7px;
 }
 .officer-add input {
-  flex: 1;
+  flex: 1 1 130px;
   min-width: 0;
   background: #090e15;
   border: 1px solid #293541;

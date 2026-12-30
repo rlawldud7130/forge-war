@@ -37,12 +37,15 @@ OWN_GUILD = "[KRE] ELITE KOR"
 
 class Officer(Strict):
     label: str = Field(min_length=1, max_length=40)
+    code: str | None = Field(default=None, min_length=6, max_length=64, pattern=r"^[!-~]+$")
 
     @model_validator(mode="after")
     def clean(self):
         self.label = "".join(c for c in self.label if c.isprintable()).strip()
         if not self.label:
             raise ValueError("간부 이름을 입력하세요")
+        if self.code and self.code.startswith("officer_"):
+            raise ValueError("발급 코드와 같은 형식은 직접 정할 수 없습니다")
         return self
 
 

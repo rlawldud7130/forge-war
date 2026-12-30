@@ -411,6 +411,49 @@ def test_guest_access_and_officer_labels(tmp_path):
             assert wait_message(guest, "state", lambda m: m["command"])["command"]["by"] == "철수"
 
 
+def test_chosen_officer_code_and_guess_limit(tmp_path):
+    cfg = params(tmp_path)
+    with TestClient(create_app(cfg)) as c:
+
+        def login(code):
+            return c.post("/api/login", json={"code": code})
+
+        root = {"Authorization": "Bearer " + login(cfg.admin_code).json()["token"]}
+
+        def add(code):
+            return c.post("/api/admin/officer", headers=root, json=dict(label="간부", code=code))
+
+        easy = "sample-code"
+        assert login(easy).status_code == 401
+        assert add(easy).json()["code"] == easy
+        for bad in ("short", "has space", "한글코드입니다", "officer_sample"):
+            assert add(bad).status_code == 422
+        for used in (easy, cfg.code, cfg.admin_code):
+            assert add(used).status_code == 409
+        issued = add(None).json()["code"]
+        # Correct logins are never counted as guesses.
+        for _ in range(25):
+            session = login(easy).json()
+            assert session["role"] == "officer" and session["name"] == "간부"
+        replies = [login(f"guess-{i}").status_code for i in range(20)]
+        assert replies == [401] * 19 + [429]
+        # While blocked, a right code looks like a wrong one. Everything else keeps working.
+        assert login(easy).status_code == 429
+        assert login(issued).json()["role"] == "officer"
+        assert login(cfg.admin_code).json()["role"] == "admin"
+        head = {"Authorization": "Bearer " + session["token"]}
+        assert c.get("/api/me", headers=head).json()["role"] == "officer"
+        c.app.state.relay.db.guesses.clear()
+        assert login(easy).status_code == 200
+        users = c.get("/api/admin", headers=root).json()["users"]
+        for user in users:
+            if user["role"] == "officer":
+                body = dict(name=user["id"], role="member")
+                assert c.post("/api/admin/role", headers=root, json=body).status_code == 200
+        assert login(easy).status_code == 401
+        assert c.get("/api/me", headers=head).status_code == 401
+
+
 def test_any_sender_reports_the_scrolled_roster(tmp_path):
     with TestClient(create_app(params(tmp_path))) as c:
         token = c.post("/api/guest", json={}).json()["token"]

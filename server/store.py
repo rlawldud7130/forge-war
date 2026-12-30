@@ -29,6 +29,9 @@ CREATE INDEX IF NOT EXISTS by_war ON events(war,kind,at);
 CREATE TABLE IF NOT EXISTS errors(at INTEGER, message TEXT);
 CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT);
 """
+# A code chosen by the administrator can be guessed, so wrong codes are limited for everyone together.
+# The proxy hides the visitor's address. Issued officer_ codes are random and stay outside this limit.
+GUESSES, GUESS_WINDOW = 20, 600000
 ph = PasswordHasher(time_cost=2, memory_cost=32768, parallelism=1)
 
 
@@ -44,6 +47,7 @@ class Store:
         self.slots = asyncio.Semaphore(2)
         self.broken = False
         self.errors = deque(maxlen=80)
+        self.guesses = deque()
 
     async def read(self, query, *args):
         async with self.db.execute(query, args) as cur:
@@ -105,26 +109,43 @@ class Store:
         # Nicknames only label events. Authentication never compares a nickname.
         if hmac.compare_digest(guild.encode(), self.cfg.code.encode()):
             role, principal = "member", "m." + digest(display)[:24]
-        elif code.startswith("officer_"):
-            rows = await self.read(
-                "SELECT name,alias FROM users LEFT JOIN aliases ON id=name WHERE role='officer' AND hash=?",
-                digest(code),
-            )
-            if not rows:
-                raise failure
-            role, principal = "officer", rows[0]["name"]
-            if display == "길드원":
-                display = rows[0]["alias"] if rows[0]["alias"] not in (None, "길드원") else "간부"
         else:
-            async with self.slots:
-                try:
-                    await asyncio.to_thread(ph.verify, self.dummy, code)
-                except VerificationError:
-                    raise failure
-            role, principal = "admin", self.cfg.admin
-            if display == "길드원":
-                display = "관리자"
+            issued, rows = code.startswith("officer_"), []
+            while self.guesses and self.guesses[0] <= now() - GUESS_WINDOW:
+                self.guesses.popleft()
+            blocked = not issued and len(self.guesses) >= GUESSES
+            if blocked:
+                # A right officer code gets the same answer as a wrong one. The administrator still passes.
+                failure = HTTPException(429, "틀린 코드가 많아 잠시 막았습니다. 10분 뒤 다시 시도하세요")
+            else:
+                stamp = now()
+                if not issued:
+                    # Counted before the check so that parallel guesses cannot slip through.
+                    self.guesses.append(stamp)
+                rows = await self.read(
+                    "SELECT name,alias FROM users LEFT JOIN aliases ON id=name WHERE role='officer' AND hash=?",
+                    digest(code),
+                )
+            if rows:
+                role, principal = "officer", rows[0]["name"]
+                if display == "길드원":
+                    display = rows[0]["alias"] if rows[0]["alias"] not in (None, "길드원") else "간부"
+            elif issued or not await self.is_admin(code):
+                raise failure
+            else:
+                role, principal = "admin", self.cfg.admin
+                if display == "길드원":
+                    display = "관리자"
+            if not issued and not blocked and stamp in self.guesses:
+                self.guesses.remove(stamp)
         return await self.session(role, principal, display, code)
+
+    async def is_admin(self, code):
+        async with self.slots:
+            try:
+                return await asyncio.to_thread(ph.verify, self.dummy, code)
+            except VerificationError:
+                return False
 
     async def guest(self):
         """Open read/send access. A guest never receives command or administration rights."""
@@ -155,11 +176,18 @@ class Store:
             await self.db.execute("INSERT INTO displayed VALUES (?,?)", (digest(token), display))
         return dict(token=token, name=display, role=role, expires=expires)
 
-    async def add_officer(self, label):
-        code, key = "officer_" + secrets.token_urlsafe(20), "o." + secrets.token_urlsafe(14)
+    async def add_officer(self, label, code=None):
+        taken = HTTPException(409, "이미 쓰는 코드입니다. 다른 코드를 정하세요")
+        if code:
+            guild = "sha256:" + digest(code) if self.cfg.code.startswith("sha256:") else code
+            if hmac.compare_digest(guild.encode(), self.cfg.code.encode()) or await self.is_admin(code):
+                raise taken
+        code, key = code or "officer_" + secrets.token_urlsafe(20), "o." + secrets.token_urlsafe(14)
         async with self.lock:
             await self.db.execute("BEGIN IMMEDIATE")
             try:
+                if await self.read("SELECT 1 FROM users WHERE hash=?", digest(code)):
+                    raise taken
                 await self.db.execute(
                     "INSERT INTO users VALUES (?,?,'officer')", (key, digest(code))
                 )
