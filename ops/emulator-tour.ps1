@@ -1,0 +1,94 @@
+﻿# Walks through the app on the project emulator and saves a picture of every page.
+# Captures in -Frames are shown in place of the game, so the resource scan runs for real.
+param([string]$Frames = '', [string]$Out = '', [switch]$SkipBuild)
+$ErrorActionPreference = 'Stop'
+$Root = Split-Path -Parent $PSScriptRoot
+if (!$Out) { $Out = Join-Path $Root 'tour' }
+New-Item -ItemType Directory -Force $Out | Out-Null
+Start-Transcript -Path (Join-Path $Out 'tour.log') -Force | Out-Null
+$Sdk = Join-Path $env:LOCALAPPDATA 'Android\Sdk'
+$Adb = Join-Path $Sdk 'platform-tools\adb.exe'
+$Serial = 'emulator-5580'
+$App = 'kr.forgewar.app'
+$Started = $null
+function Adb { $ErrorActionPreference = 'Continue'; & $Adb -s $Serial @args 2>&1 | ForEach-Object { "$_" } }
+function Shot([string]$Name) {
+    Adb shell screencap -p /sdcard/tour.png | Out-Null
+    Adb pull /sdcard/tour.png (Join-Path $Out "$Name.png") | Out-Null
+}
+function Tap([string]$Text) {
+    foreach ($Try in 1..4) {
+        Adb shell uiautomator dump /sdcard/ui.xml | Out-Null
+        $Xml = (Adb exec-out cat /sdcard/ui.xml) -join ''
+        $Hit = [regex]::Match($Xml, 'text="' + [regex]::Escape($Text) + '"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"')
+        if ($Hit.Success) {
+            $N = 1..4 | ForEach-Object { [int]$Hit.Groups[$_].Value }
+            Adb shell input tap ([int](($N[0] + $N[2]) / 2)) ([int](($N[1] + $N[3]) / 2)) | Out-Null
+            return $true
+        }
+        Start-Sleep 1
+    }
+    Write-Host "not found: $Text"
+    $false
+}
+try {
+    [Console]::OutputEncoding = [Text.Encoding]::UTF8
+    $Avds = @(& (Join-Path $Sdk 'emulator\emulator.exe') -list-avds)
+    Write-Host "AVD: $($Avds -join ', ')"
+    if (!$SkipBuild) { & (Join-Path $Root 'android\scripts\build.ps1') -Action Debug }
+    Push-Location 'C:\forge-war-build'
+    $env:JAVA_HOME = 'C:\Program Files\Android\Android Studio\jbr'
+    $env:ANDROID_HOME = $Sdk
+    & .\gradlew.bat --no-daemon :app:assembleDebugAndroidTest
+    Pop-Location
+    if ('forge_war_test' -notin $Avds) { throw 'no forge_war_test emulator on this PC' }
+    $Started = Start-Process (Join-Path $Sdk 'emulator\emulator.exe') '-avd forge_war_test -port 5580 -no-window -no-audio -no-boot-anim -no-snapshot-save' -PassThru -WindowStyle Hidden
+    foreach ($I in 1..90) { if ((Adb shell getprop sys.boot_completed) -eq '1') { break }; Start-Sleep 2 }
+    Write-Host "Android $(Adb shell getprop ro.build.version.release)"
+    Start-Sleep 5
+    Adb shell wm size 1080x2340
+    Adb shell wm density 420
+    Adb uninstall $App | Out-Null
+    Adb install -r 'C:\forge-war-build\app\build\outputs\apk\debug\app-debug.apk'
+    Adb install -r 'C:\forge-war-build\app\build\outputs\apk\androidTest\debug\app-debug-androidTest.apk'
+    Adb shell appops set $App SYSTEM_ALERT_WINDOW allow
+    Adb shell appops set $App PROJECT_MEDIA allow
+    Adb logcat -c
+    foreach ($Tab in 0..3) {
+        Adb shell am start -n "$App/.MainActivity" --ei tab $Tab | Out-Null
+        Start-Sleep 5
+        Shot "tab$Tab"
+    }
+    if ($Frames) {
+        Adb shell am start -n "$App/.MainActivity" --ei tab 1 | Out-Null
+        Start-Sleep 1
+        Tap '스캔 시작' | Out-Null
+        Start-Sleep 3
+        Shot 'scan0'
+        foreach ($File in Get-ChildItem $Frames -File | Sort-Object Name) {
+            Adb push $File.FullName "/data/local/tmp/$($File.Name)" | Out-Null
+            Adb shell chmod 644 "/data/local/tmp/$($File.Name)"
+            Adb shell am start -n "$App.test/$App.FrameActivity" --es file "/data/local/tmp/$($File.Name)" | Out-Null
+            Start-Sleep 5
+            Shot "scan-$($File.BaseName)"
+            Adb shell rm "/data/local/tmp/$($File.Name)"
+        }
+        Tap '끝내기' | Out-Null
+        Start-Sleep 4
+        Shot 'scan9'
+        Adb shell input swipe 540 1800 540 500 300
+        Start-Sleep 1
+        Shot 'scan9b'
+    }
+    Adb shell am start -n "$App/.MainActivity" --ei tab 0 | Out-Null
+    Start-Sleep 1
+    Tap '점수 수신 시작' | Out-Null
+    Start-Sleep 5
+    Shot 'receiver'
+    Adb logcat -d -b crash | Set-Content (Join-Path $Out 'crash.txt') -Encoding utf8
+    Adb logcat -d | Select-String 'forgewar|FATAL|chromium' | Select-Object -Last 150 | Set-Content (Join-Path $Out 'logcat.txt') -Encoding utf8
+    Write-Host 'TOUR DONE'
+} catch { Write-Host "TOUR FAILED: $($_.Exception.Message)" } finally {
+    if ($Started) { Adb emu kill | Out-Null }
+    Stop-Transcript | Out-Null
+}

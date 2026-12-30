@@ -7,6 +7,8 @@ $StudioJdk = 'C:\Program Files\Android\Android Studio\jbr'
 if (!(Test-Path (Join-Path $StudioJdk 'bin\java.exe'))) { throw "Android Studio JDK not found at $StudioJdk" }
 if (!(Test-Path (Join-Path $Sdk 'platform-tools\adb.exe'))) { throw "Android SDK not found at $Sdk" }
 New-Item -ItemType Directory -Force $Stage | Out-Null
+# A file deleted from the project must not survive in the stage and be compiled again.
+if (Test-Path (Join-Path $Stage 'app\src')) { Remove-Item (Join-Path $Stage 'app\src') -Recurse -Force }
 robocopy $Source $Stage /E /XD build .gradle .kotlin artifacts | Out-Null
 if ($LASTEXITCODE -gt 7) { throw "Copy to ASCII build path failed with code $LASTEXITCODE" }
 Set-Content -LiteralPath (Join-Path $Stage 'local.properties') -Value "sdk.dir=$($Sdk.Replace('\','/'))" -Encoding ascii
