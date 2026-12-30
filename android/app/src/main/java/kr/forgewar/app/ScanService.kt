@@ -9,7 +9,9 @@ import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
+import android.graphics.Color
 import android.graphics.PixelFormat
+import android.graphics.drawable.GradientDrawable
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.media.ImageReader
@@ -26,6 +28,7 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -47,11 +50,15 @@ class ScanService : Service() {
         const val STOP = "kr.forgewar.SCAN_STOP"
         private const val CHANNEL = "forge-scan"
         private const val NOTIFY = 403
-        private const val WIDTH = .54f
+        /** Narrow enough to leave the summon buttons free, which begin at a third of the screen. */
+        private const val WIDTH = .325f
         private const val ALPHA = .92f
-        private const val HEADING = 0xffa9d8ff.toInt()
-        private const val DONE = 0xff8df0a4.toInt()
-        private const val FAILED = 0xffff8a80.toInt()
+        private const val DONE = 0xff7df09a.toInt()
+        private const val FAILED = 0xffff9a9e.toInt()
+        /** Backgrounds of a step: still to come, read, and on the open screen. */
+        private const val WAITING = 0xff1b2436.toInt()
+        private const val READ = 0xff147a32.toInt()
+        private val BACKS = listOf(Ui.SLATE, WAITING, READ, Ui.GOLD)
         private val MOUNT_FIELDS = setOf(Resources.Field.MOUNT_EXTRA, Resources.Field.MOUNT_SAVE)
         private val SKILL_FIELDS = setOf(Resources.Field.EGG_EXTRA, Resources.Field.SKILL_SAVE)
         @Volatile var running = false
@@ -59,17 +66,17 @@ class ScanService : Service() {
     }
 
     /** In the order the screens follow each other in the game: over the main screen, then the tabs from left to right. */
-    private enum class Step(val label: String, val screen: ResourceReader.Screen, val hint: String = "읽는 중") {
-        NAME("닉네임", ResourceReader.Screen.HOME),
-        MOUNT("탈것 소환", ResourceReader.Screen.MOUNT),
-        MOUNT_MERGE("탈것 합성", ResourceReader.Screen.MOUNT_MERGE, "모두 선택"),
-        SKILL("스킬", ResourceReader.Screen.SKILL),
-        PET("펫", ResourceReader.Screen.PET),
-        PET_MERGE("펫 합성", ResourceReader.Screen.PET_MERGE, "모두 선택"),
-        TECH("녹색 물약", ResourceReader.Screen.TECH),
-        MOUNT_BONUS("추가 탈것", ResourceReader.Screen.BONUS, "천천히 아래로"),
-        EGG_BONUS("추가 알", ResourceReader.Screen.BONUS, "천천히 아래로"),
-        SKILL_BONUS("스킬 소환", ResourceReader.Screen.BONUS, "천천히 아래로")
+    private enum class Step(val label: String, val screen: ResourceReader.Screen, val icon: Int, val hint: String = label) {
+        NAME("닉네임", ResourceReader.Screen.HOME, R.drawable.g_table),
+        MOUNT("탈것 소환", ResourceReader.Screen.MOUNT, R.drawable.g_mount),
+        MOUNT_MERGE("탈것 합성", ResourceReader.Screen.MOUNT_MERGE, R.drawable.g_shoe, "모두 선택"),
+        SKILL("스킬", ResourceReader.Screen.SKILL, R.drawable.g_ticket),
+        PET("펫", ResourceReader.Screen.PET, R.drawable.g_egg),
+        PET_MERGE("펫 합성", ResourceReader.Screen.PET_MERGE, R.drawable.g_pet, "모두 선택"),
+        TECH("녹색 물약", ResourceReader.Screen.TECH, R.drawable.g_potion),
+        MOUNT_BONUS("추가 탈것", ResourceReader.Screen.BONUS, R.drawable.g_mount),
+        EGG_BONUS("추가 알", ResourceReader.Screen.BONUS, R.drawable.g_egg),
+        SKILL_BONUS("스킬 소환", ResourceReader.Screen.BONUS, R.drawable.g_ticket)
     }
 
     private val handler = Handler(Looper.getMainLooper())
@@ -183,7 +190,7 @@ class ScanService : Service() {
             this.image = ResourceReader.Pixels(image.width, image.height, pixels)
             fresh = true
         }
-        val window = frame?.let { ResourceReader.Cover(it, Ui.SLATE, ALPHA.toDouble()) }
+        val window = frame?.let { ResourceReader.Cover(it, BACKS, ALPHA.toDouble()) }
         val moved = window != cover
         cover = window
         // A moved window changes what may be read, also when no new picture follows.
@@ -334,54 +341,58 @@ class ScanService : Service() {
     /** A sign from another font would otherwise make its line higher, and the whole window with it. */
     private fun steady(view: TextView) { if (Build.VERSION.SDK_INT >= 28) view.isFallbackLineSpacing = false }
 
+    /** One narrow strip with both groups below each other. All sizes follow its width, not the font setting. */
     private fun showOverlay() {
         val c = this
+        val metrics = resources.displayMetrics
+        val width = minOf(Ui.dp(c, 117f), (metrics.widthPixels * WIDTH).toInt())
+        val unit = width / 117f
+        fun size(n: Float) = (n * unit + .5f).toInt()
+        fun text(view: TextView, n: Float) {
+            view.setSingleLine()
+            view.includeFontPadding = false
+            steady(view)
+            view.setTextSize(TypedValue.COMPLEX_UNIT_PX, n * unit)
+        }
         val box = LinearLayout(c).apply {
             orientation = LinearLayout.VERTICAL
-            background = Ui.panel(c, Ui.SLATE, 12f, 2f)
-            setPadding(Ui.dp(c, 8f), Ui.dp(c, 4f), Ui.dp(c, 8f), Ui.dp(c, 5f))
+            background = Ui.panel(c, Ui.SLATE, 13f, 2.5f)
+            setPadding(size(7f), size(6f), size(7f), size(7f))
         }
-        val part = { LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f) }
-        val width = (resources.displayMetrics.widthPixels * WIDTH).toInt()
-        val side = Ui.dp(c, 8f)
-        // Each heading stands over its column. Its size does not follow the font setting, so it always fits beside the button.
-        val head = LinearLayout(c).apply { gravity = Gravity.CENTER_VERTICAL }
-        for ((i, name) in listOf("재화 등록", "기술 등록").withIndex()) {
-            val one = OutlineText(c).apply {
+        val (goods, tech) = steps.partition { it < Step.TECH }
+        for ((name, group) in listOf("재화 등록" to goods, "기술 등록" to tech)) {
+            box.addView(OutlineText(c).apply {
                 text = name
-                outline = 2f
-                setSingleLine()
-                steady(this)
-                setTextSize(TypedValue.COMPLEX_UNIT_DIP, 11.5f)
-                setTextColor(HEADING)
+                outline = 2.4f
+                text(this, 12.5f)
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(size(2f), 0, 0, 0)
+                headings.add(this)
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, size(17f)))
+            for (step in group) {
+                val row = FrameLayout(c)
+                val label = Ui.text(c, "", 10f, Color.WHITE).apply {
+                    text(this, 10.5f)
+                    ellipsize = TextUtils.TruncateAt.END
+                    background = GradientDrawable().apply { cornerRadius = size(7f).toFloat() }
+                    setPadding(size(13f), 0, size(6f), 0)
+                }
+                row.addView(label, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, size(14.5f), Gravity.CENTER_VERTICAL).apply { leftMargin = size(8f) })
+                row.addView(Ui.icon(c, step.icon, 18f), FrameLayout.LayoutParams(size(17f), size(17f), Gravity.CENTER_VERTICAL))
+                rows[step] = label
+                box.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, size(18f)))
             }
-            headings.add(one)
-            head.addView(one, if (i == 0) LinearLayout.LayoutParams(width / 2 - side, LinearLayout.LayoutParams.WRAP_CONTENT) else part())
         }
-        head.addView(Ui.button(c, "끝내기") {
+        box.addView(Ui.button(c, "끝내기", Ui.RED) {
             startActivity(Intent(c, MainActivity::class.java).putExtra("tab", MainActivity.SCAN)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
             stopSelf()
-        }.apply { setTextSize(TypedValue.COMPLEX_UNIT_DIP, 11.5f); minWidth = 0; minimumWidth = 0; minHeight = Ui.dp(c, 30f); minimumHeight = minHeight; setPadding(Ui.dp(c, 5f), 0, Ui.dp(c, 5f), Ui.dp(c, 4f)) },
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        box.addView(head, Ui.row())
-        // The left column goes down to the pets. The tech tree and what is inside it fill the right one.
-        // The rest of the window is kept low, so that it still ends above the summon button of the pets.
-        val lists = LinearLayout(c)
-        for (column in steps.partition { it < Step.TECH }.toList()) lists.addView(LinearLayout(c).apply {
-            orientation = LinearLayout.VERTICAL
-            for (step in column) addView(Ui.text(c, "", 11f, -1).also {
-                it.setSingleLine()
-                steady(it)
-                it.ellipsize = TextUtils.TruncateAt.END
-                rows[step] = it
-            }, Ui.row(top = Ui.dp(c, 1f)))
-        }, part())
-        box.addView(lists, Ui.row())
+        }.apply { text(this, 12.5f); gravity = Gravity.CENTER; minHeight = 0; minimumHeight = 0; setPadding(0, 0, 0, size(3f)) },
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, size(27f)).apply { topMargin = size(3f) })
         val params = WindowManager.LayoutParams(width, WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT)
         params.alpha = ALPHA
-        OverlayOptions.draggable(box, box, params, windows, "scanMiddle")
+        OverlayOptions.draggable(box, box, params, windows, "scanStrip")
         windows.addView(box, params)
         overlay = box
         show()
@@ -406,24 +417,24 @@ class ScanService : Service() {
         show()
     }
 
-    /** Only text ever changes here. The window stays visible, in its place and at its size. */
+    /** Only words and colors change here. The window stays visible, in its place and at its size. */
     private fun show() {
         if (overlay == null) return
-        // The headings never change their words. Green means that the table has the numbers, red that it failed.
-        val color = when (sent) { Sent.DONE -> DONE; Sent.FAILED -> FAILED; else -> HEADING }
+        // Green headings mean that the table has the numbers, red ones that it failed.
+        val color = when (sent) { Sent.DONE -> DONE; Sent.FAILED -> FAILED; else -> Color.WHITE }
         for (one in headings) if (one.currentTextColor != color) one.setTextColor(color)
         for ((one, view) in rows) {
             val value = done[one]
-            val text = when {
-                one.screen == open && openCovered && value == null -> "▸ ${one.label} · 창 옮기기"
-                value != null -> "✓ ${one.label} $value"
-                one.screen == open -> "▸ ${one.label} · ${one.hint}"
-                else -> "· ${one.label}"
-            }
-            if (view.text.toString() != text) {
-                view.text = text
-                view.setTextColor(if (value != null) DONE else if (one.screen == open) Ui.GOLD else -1)
-            }
+            val here = one.screen == open
+            val text = value ?: if (here && openCovered) "창 옮기기" else if (here) one.hint else one.label
+            val back = if (value != null) READ else if (here) Ui.GOLD else WAITING
+            if (view.text.toString() == text && view.tag == back) continue
+            view.tag = back
+            view.text = text
+            view.contentDescription = "${one.label} $text"
+            view.gravity = Gravity.CENTER_VERTICAL or if (value != null) Gravity.END else Gravity.START
+            view.setTextColor(if (value != null) Color.WHITE else if (here) Ui.INK else 0xffc3cddb.toInt())
+            (view.background as GradientDrawable).setColor(back)
         }
     }
 
